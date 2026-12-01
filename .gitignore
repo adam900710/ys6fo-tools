@@ -1,0 +1,5 @@
+# game data and local screenshots are not part of this repo
+ysf_steam
+*.png
+__pycache__/
+*.pyc
