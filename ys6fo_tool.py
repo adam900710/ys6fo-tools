@@ -13,6 +13,12 @@ Usage:
   ys6fo_tool.py xso2txt  <xso file or dir> <out.txt>
   ys6fo_tool.py patch-cast <file.ni> <out-prefix> <CAST_ID> <name>
       writes <out-prefix>.ni/.na with that cast record renamed (never edits in place)
+  ys6fo_tool.py bgm-button <base.ni> <overlay.ni> <out-prefix>
+      writes <out-prefix>.ni/.na with the overlay's "BGM Type" option buttons added to the
+      Japanese base (Felghana); the overlay archive (data_us.ni/.na) is only read
+  ys6fo_tool.py replace  <file.ni> <entry> <newfile> <out-prefix>
+      writes <out-prefix>.ni/.na with one entry (e.g. menu/opbtn.dds) replaced by <newfile>;
+      the recompressed data must fit in the old slot (never edits in place)
 """
 import fnmatch
 import os
@@ -118,8 +124,10 @@ def cmd_extract(ni, outdir, pattern=None):
 def replace_entry(ni, name_glob, new_data, out_prefix):
     """Write <out_prefix>.ni/.na = copy of <ni>/<na> with one ".Z" entry replaced.
 
-    The new zlib blob must fit in the old slot, so the .na layout (all other
-    offsets) is unchanged; only that entry's size field in the index changes.
+    If the new zlib blob fits in the old slot it is written there in place of the
+    old one. Otherwise it is appended to the end of the .na (like ysext's append
+    mode) and only that entry's offset/size in the index change. Either way no
+    other entry moves.
     """
     na = os.path.splitext(ni)[0] + ".na"
     with open(ni, "rb") as f:
@@ -136,20 +144,26 @@ def replace_entry(ni, name_glob, new_data, out_prefix):
         raise SystemExit("only compressed (.Z) entries are supported")
     comp = zlib.compress(new_data, 9)
     blob = struct.pack("<II", zlib.crc32(new_data), len(new_data)) + comp
-    if len(blob) > size:
-        raise SystemExit(f"new blob {len(blob)} bytes > old slot {size} bytes")
-    # locate the entry's record in the table and update its size field
+    in_place = len(blob) <= size
+    new_off = off if in_place else os.path.getsize(na)
+    if new_off + len(blob) > 0xFFFFFFFF:
+        raise SystemExit("archive would exceed 4 GiB")
+    # locate the entry's record in the table and update its offset/size fields
     idx = next(i for i in range(tot)
                if ENT.unpack_from(table, i * ENT.size)[2:4] == (off, nameoff))
-    ENT.pack_into(table, idx * ENT.size, num, len(blob), off, nameoff)
+    ENT.pack_into(table, idx * ENT.size, num, len(blob), new_off, nameoff)
     with open(out_prefix + ".ni", "wb") as f:
         f.write(raw[:HDR.size] + ni_crypt(bytes(table), +1) + raw[ent_end:])
     import shutil
     shutil.copyfile(na, out_prefix + ".na")
     with open(out_prefix + ".na", "r+b") as f:
-        f.seek(off)
-        f.write(blob + b"\0" * (size - len(blob)))
-    print(f"replaced {name}: {size} -> {len(blob)} bytes at 0x{off:08x}")
+        f.seek(new_off)
+        if in_place:
+            f.write(blob + b"\0" * (size - len(blob)))
+        else:
+            f.write(blob)
+    where = "in place" if in_place else "appended"
+    print(f"replaced {name}: {size} -> {len(blob)} bytes at 0x{new_off:08x} ({where})")
 
 
 def read_entry(ni, name_glob):
@@ -189,6 +203,32 @@ def cmd_patch_cast(ni, out_prefix, cast_id, new_name):
     else:
         raise SystemExit(f"{cast_id} not found")
     replace_entry(ni, "misc\\castinfo.dat.z", bytes(data), out_prefix)
+
+
+OPBTN = "menu\\opbtn.dds.z"
+OPBTN_W, OPBTN_BYTES_PER_PX, OPBTN_BGM_ROW = 512, 4, 446
+
+
+def cmd_bgm_button(base_ni, overlay_ni, out_prefix):
+    """Add the 'BGM Type' buttons (Oath/PC-88/X68K/Custom) to the Japanese base.
+
+    The button logic is in the exe; only its art lives in the English overlay's
+    MENU\\OPBTN.DDS (uncompressed 512x512 ARGB). Copy the bottom rows holding the
+    four BGM Type buttons from the overlay texture into the base texture.
+    """
+    a = read_entry(base_ni, OPBTN)
+    b = read_entry(overlay_ni, OPBTN)
+    stride = OPBTN_W * OPBTN_BYTES_PER_PX
+    if (len(a) != len(b) or a[:4] != b"DDS " or a[:128] != b[:128]
+            or struct.unpack_from("<III", a, 12)[0:2] != (OPBTN_W, OPBTN_W)
+            or struct.unpack_from("<I", a, 88)[0] != 32
+            or len(a) != 128 + OPBTN_W * stride):
+        raise SystemExit("OPBTN.DDS layouts differ from the expected 512x512 32-bit ARGB")
+    start = 128 + OPBTN_BGM_ROW * stride
+    if a[start:] == b[start:]:
+        raise SystemExit("BGM Type buttons are already present in the base texture")
+    new = a[:start] + b[start:]
+    replace_entry(base_ni, OPBTN, new, out_prefix)
 
 
 # ---- XSO (port of xsoext 'e' operation) ----
@@ -246,6 +286,12 @@ def main(argv):
         cmd_extract(a[0], a[1], a[2] if len(a) > 2 else None)
     elif op == "patch-cast" and len(a) == 4:
         cmd_patch_cast(*a)
+    elif op == "bgm-button" and len(a) == 3:
+        cmd_bgm_button(*a)
+    elif op == "replace" and len(a) == 4:
+        ni, entry, newfile, prefix = a
+        with open(newfile, "rb") as f:
+            replace_entry(ni, entry.replace("/", "\\") + ".z", f.read(), prefix)
     elif op == "xso2txt" and len(a) == 2:
         cmd_xso2txt(a[0], a[1])
     else:
