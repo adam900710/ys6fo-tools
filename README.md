@@ -77,9 +77,6 @@ python3 -I ys6fo_tool.py xso2txt  out texts.txt              # dump XSO script t
 
 ### Known issues / not done
 
-- **Achievements** are reported not to work with the swapped setup. The 33 achievement names and
-  the Steam/Galaxy calls live in the executable, not in the data files, and the scripts contain no
-  achievement hooks in either set. The real cause is unknown.
 - Only Dogi's cast name has been checked and fixed. Other English leftovers may exist.
 - The tool cannot (yet) rebuild archives from scratch or convert edited text back to `.xso`.
 - Tested only on Linux with the Steam version as of December 2026.
@@ -151,9 +148,6 @@ python3 -I ys6fo_tool.py xso2txt  out texts.txt              # XSO のテキス�
 
 ### 既知の問題・未対応
 
-- スワップ後の構成では**実績**が機能しないという報告があります。33 個の実績名と
-  Steam/Galaxy の呼び出しは実行ファイル内にあり、どちらのデータにもスクリプト側の実績処理は
-  見つかりませんでした。原因は不明です。
 - 確認・修正したのはドギのキャスト名のみです。ほかにも英語の残りがある可能性があります。
 - アーカイブの再構築や、編集したテキストの `.xso` への書き戻しは未実装です。
 - 2026 年 12 月時点の Steam 版を Linux でのみ検証しています。
@@ -220,8 +214,6 @@ python3 -I ys6fo_tool.py xso2txt  out texts.txt              # 将 XSO 脚本文
 
 ### 已知问题 / 未完成
 
-- 有反馈称互换后的配置下**成就**无法触发。33 个成就名称和 Steam/Galaxy 调用都在可执行文件里,
-  两组数据中的脚本都没有成就相关的挂钩,真正原因未知。
 - 只检查并修复了ドギ的角色名,可能还有其他残留的英文。
 - 暂不支持从零重建归档,也不支持把编辑后的文本写回 `.xso`。
 - 仅在 Linux 上、针对 2026 年 12 月的 Steam 版测试过。
