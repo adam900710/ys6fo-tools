@@ -12,29 +12,45 @@ This repository contains **no game data**. You need your own copy of the game.
 
 ## English
 
-### 1. The known language-switch trick
+### 1. Getting Japanese text (the language switch)
 
-The Steam release of *Ys: The Oath in Felghana* has no official Japanese text, but the
-Japanese data is still shipped. In `release/` there are two archive sets:
+The Steam release of *Ys: The Oath in Felghana* has no official Japanese text, and Steam does
+not offer Japanese for it, but the Japanese data is still shipped. In `release/` there are two
+archive sets:
 
-| Original name | Size | Contents |
+| Name | Size | Contents |
 |---|---|---|
 | `data.na/.ni/.nu` (+ `data.no`) | ~910 MB, 13,383 entries | Full game data, Japanese text |
-| `data_us.na/.ni/.nu` | ~25 MB, 1,785 entries | English layer: English text, voice IDs and UI textures |
+| `data_us.na/.ni/.nu` | ~25 MB, 1,785 entries | Optional English layer: English text, voice IDs and UI textures |
 
-To get Japanese text, **swap the names** of the two sets (`.na`, `.ni` and `.nu` files),
-so that the big set is called `data_us.*` and the small set is called `data.*`.
-Keep a backup of the originals first. Steam's "Verify integrity of game files" restores them.
+**Move `data_us.na`, `data_us.ni` and `data_us.nu` out of `release/`** (for example into a
+backup folder). Do not rename anything else. The game then starts in Japanese: Japanese text,
+Japanese menu images, and Japanese menu help lines.
+Steam's "Verify integrity of game files" brings the files back.
+
+Why this works (found by disassembling `ysf_win.exe`):
+
+- At startup the exe asks Steam for the game language (`GetCurrentGameLanguage`) and compares it
+  with `japanese`. It treats anything else as English mode.
+- It then tries to open `release\data_us.na`. If that file does not exist, English mode is switched
+  off again, and the overlay is not mounted (a missing `data_us.*` is not an error).
+- The exe contains both an English and a Japanese table of menu help strings (for example
+  "Alter the game's settings." and `システムの設定を行います。`) and picks one by that flag.
+
+An older trick swaps the names of the two sets so that the big set is called `data_us.*`. That
+gives Japanese data too, but `data_us.na` still exists, so the exe stays in English mode and some
+text coming from the exe (such as the help line at the bottom of the Option screen) stays English.
+If you used it, undo the swap first.
 
 ### 2. The speaker-name problem
 
-After the swap, the text is Japanese, but the very first speaker label still reads **`Dogi`**
-instead of **`ドギ`**.
+With the overlay gone, the text is Japanese, but the very first speaker label still reads
+**`Dogi`** instead of **`ドギ`**.
 
 Cause: scripts refer to speakers only by cast ID (for example `C210_Move1`), and the engine
 reads the display name from `MISC/CASTINFO.DAT`. In the Japanese base data, the record
 `CAST_C210` (Dogi) already contains the English string `Dogi`. It is the only plain-ASCII
-name in that table. So no rename trick can fix it, because the Japanese data itself has the
+name in that table, so removing the overlay cannot fix it: the Japanese data itself has the
 English name.
 
 ### 3. Fixing it with the script
@@ -44,17 +60,17 @@ place: it writes a patched copy of the `.ni`/`.na` pair, with one `CASTINFO.DAT`
 (4 bytes of text). All other entries and offsets stay identical.
 
 ```sh
-# Run on the BIG (~910 MB) pair. After the swap above that is data_us.*
+# Run on the BIG (~910 MB) pair, data.*
 mkdir patched
-python3 -I ys6fo_tool.py patch-cast  release/data_us.ni  patched/data_us  CAST_C210  ドギ
+python3 -I ys6fo_tool.py patch-cast  release/data.ni  patched/data  CAST_C210  ドギ
 
 # Back up, then copy the two patched files over the originals
-cp release/data_us.ni release/data_us.ni.orig
-cp release/data_us.na release/data_us.na.orig
-cp patched/data_us.ni patched/data_us.na release/
+cp release/data.ni release/data.ni.orig
+cp release/data.na release/data.na.orig
+cp patched/data.ni patched/data.na release/
 ```
 
-The output prefix (`patched/data_us`) must have the same base name as the pair it replaces.
+The output prefix (`patched/data`) must have the same base name as the pair it replaces.
 Start a new game and check the opening speaker label.
 
 Other commands:
@@ -94,28 +110,44 @@ Use at your own risk and keep backups.
 
 ## 日本語
 
-### 1. 既知の言語切り替え方法
+### 1. 日本語テキストにする方法(言語切り替え)
 
-Steam 版『イースフェルガナの誓い』には公式の日本語テキストがありませんが、日本語データ自体は
-同梱されています。`release/` には 2 組のアーカイブがあります。
+Steam 版『イースフェルガナの誓い』には公式の日本語テキストがなく、Steam 側にも日本語の選択肢は
+ありませんが、日本語データ自体は同梱されています。`release/` には 2 組のアーカイブがあります。
 
-| 元のファイル名 | サイズ | 内容 |
+| 名前 | サイズ | 内容 |
 |---|---|---|
 | `data.na/.ni/.nu`(+ `data.no`) | 約 910 MB・13,383 エントリ | ゲーム本体のデータ(日本語テキスト) |
-| `data_us.na/.ni/.nu` | 約 25 MB・1,785 エントリ | 英語レイヤー(英語テキスト、ボイス ID、UI テクスチャ) |
+| `data_us.na/.ni/.nu` | 約 25 MB・1,785 エントリ | 任意の英語レイヤー(英語テキスト、ボイス ID、UI テクスチャ) |
 
-2 組の名前(`.na`・`.ni`・`.nu`)を**入れ替え**て、大きい方を `data_us.*`、小さい方を
-`data.*` にすると日本語テキストになります。必ず先に元ファイルをバックアップしてください。
+**`data_us.na`・`data_us.ni`・`data_us.nu` を `release/` の外へ移動**してください(バックアップ用
+フォルダなど)。ほかのファイルの名前は変えません。これでゲームは日本語で起動し、テキスト・
+メニュー画像・メニューのヘルプ文がすべて日本語になります。
 Steam の「ゲームファイルの整合性を確認」で元に戻せます。
+
+仕組み(`ysf_win.exe` を逆アセンブルして確認):
+
+- 起動時に exe が Steam からゲームの言語(`GetCurrentGameLanguage`)を取得し、`japanese` と比較します。
+  それ以外は英語モードとして扱います。
+- 続いて `release\data_us.na` を開こうとします。ファイルが無ければ英語モードは再び解除され、
+  オーバーレイもマウントされません(`data_us.*` が無くてもエラーにはなりません)。
+- exe にはメニューのヘルプ文が英語版と日本語版の両方(例:"Alter the game's settings." と
+  `システムの設定を行います。`)入っており、このフラグで切り替わります。
+
+古い方法として、2 組の名前を入れ替えて大きい方を `data_us.*` にするやり方もあります。これでも
+データは日本語になりますが、`data_us.na` が存在するため exe は英語モードのままで、exe 由来の
+テキスト(オプション画面下部のヘルプ文など)が英語のまま残ります。この方法を使った場合は、
+先に入れ替えを元に戻してください。
 
 ### 2. 話者名の問題
 
-入れ替え後、テキストは日本語になりますが、冒頭の話者名が **`ドギ`** ではなく **`Dogi`** のままです。
+オーバーレイを外すとテキストは日本語になりますが、冒頭の話者名が **`ドギ`** ではなく
+**`Dogi`** のままです。
 
 原因:スクリプトは話者をキャスト ID(例:`C210_Move1`)でしか参照せず、表示名は
 `MISC/CASTINFO.DAT` から読み込まれます。日本語の元データでも `CAST_C210`(ドギ)のレコードに
 英語の文字列 `Dogi` が入っています(このテーブルで唯一の ASCII 名です)。日本語データ自体が
-英語名なので、ファイル名の入れ替えでは直りません。
+英語名なので、オーバーレイを外しても直りません。
 
 ### 3. スクリプトでの修正方法
 
@@ -124,17 +156,17 @@ Python 3 のみ必要です(標準ライブラリのみ)。このツールはフ
 他のエントリとオフセットは変わりません。
 
 ```sh
-# 大きい方(約 910 MB)の組に対して実行。上記の入れ替え後は data_us.*
+# 大きい方(約 910 MB)の組 data.* に対して実行
 mkdir patched
-python3 -I ys6fo_tool.py patch-cast  release/data_us.ni  patched/data_us  CAST_C210  ドギ
+python3 -I ys6fo_tool.py patch-cast  release/data.ni  patched/data  CAST_C210  ドギ
 
 # バックアップしてから、修正済み 2 ファイルを上書き
-cp release/data_us.ni release/data_us.ni.orig
-cp release/data_us.na release/data_us.na.orig
-cp patched/data_us.ni patched/data_us.na release/
+cp release/data.ni release/data.ni.orig
+cp release/data.na release/data.na.orig
+cp patched/data.ni patched/data.na release/
 ```
 
-出力プレフィックス(`patched/data_us`)は置き換える組と同じ名前にしてください。
+出力プレフィックス(`patched/data`)は置き換える組と同じ名前にしてください。
 新規ゲームを開始し、冒頭の話者名を確認してください。
 
 その他のコマンド:
@@ -164,26 +196,40 @@ python3 -I ys6fo_tool.py xso2txt  out texts.txt              # XSO のテキス�
 
 ## 简体中文
 
-### 1. 已知的语言切换方法
+### 1. 显示日文文本(语言切换)
 
-《伊苏:菲尔盖纳的誓约》Steam 版没有官方日文文本,但游戏里其实带有日文数据。`release/`
-目录下有两组归档:
+《伊苏:菲尔盖纳的誓约》Steam 版没有官方日文文本,Steam 里也没有日语选项,但游戏里其实带有
+日文数据。`release/` 目录下有两组归档:
 
-| 原始文件名 | 大小 | 内容 |
+| 名称 | 大小 | 内容 |
 |---|---|---|
 | `data.na/.ni/.nu`(+ `data.no`) | 约 910 MB,13,383 个条目 | 完整的游戏数据(日文文本) |
-| `data_us.na/.ni/.nu` | 约 25 MB,1,785 个条目 | 英文层:英文文本、语音 ID 和界面贴图 |
+| `data_us.na/.ni/.nu` | 约 25 MB,1,785 个条目 | 可选的英文层:英文文本、语音 ID 和界面贴图 |
 
-把两组文件(`.na`、`.ni`、`.nu`)的名字**互换**,让大的一组叫 `data_us.*`、小的一组叫
-`data.*`,即可显示日文。请先备份原文件;Steam 的“验证游戏文件完整性”可以恢复它们。
+**把 `data_us.na`、`data_us.ni`、`data_us.nu` 移出 `release/` 目录**(例如放进备份文件夹),
+其他文件不用改名。游戏随后会以日文启动:文本、菜单图片和菜单帮助提示行都是日文。
+Steam 的“验证游戏文件完整性”可以把它们恢复回来。
+
+原理(通过反汇编 `ysf_win.exe` 得到):
+
+- 启动时 exe 会向 Steam 查询游戏语言(`GetCurrentGameLanguage`),并与 `japanese` 比较,
+  不是日语就按英文模式处理。
+- 随后它会尝试打开 `release\data_us.na`。如果该文件不存在,英文模式会被重新关闭,
+  覆盖层也不会被挂载(缺少 `data_us.*` 不会报错)。
+- exe 内置了英文和日文两套菜单帮助文字(例如 "Alter the game's settings." 和
+  `システムの設定を行います。`),由这个标志位选择。
+
+旧的做法是把两组文件的名字互换,让大的一组叫 `data_us.*`。这样数据虽然是日文,但
+`data_us.na` 仍然存在,exe 依然处于英文模式,来自 exe 的文字(比如选项界面底部的帮助行)
+仍是英文。如果用过这个办法,请先把改名还原。
 
 ### 2. 说话人名字问题
 
-互换之后文本已是日文,但开场第一个说话人名字仍然显示为 **`Dogi`**,而不是 **`ドギ`**。
+去掉覆盖层之后文本已是日文,但开场第一个说话人名字仍然显示为 **`Dogi`**,而不是 **`ドギ`**。
 
 原因:脚本只通过角色 ID(例如 `C210_Move1`)引用说话人,显示的名字是从
 `MISC/CASTINFO.DAT` 读取的。在日文原始数据里,`CAST_C210`(ドギ)这条记录本身就写着英文
-`Dogi`(这是该表里唯一的纯 ASCII 名字)。日文数据本身就是英文名,所以靠改文件名无法解决。
+`Dogi`(这是该表里唯一的纯 ASCII 名字)。日文数据本身就是英文名,所以去掉覆盖层也无法解决。
 
 ### 3. 用脚本修复
 
@@ -191,17 +237,17 @@ python3 -I ys6fo_tool.py xso2txt  out texts.txt              # XSO のテキス�
 `.ni`/`.na` 副本,只改动 `CASTINFO.DAT` 的一个条目(4 个字节的文本),其余条目和偏移保持不变。
 
 ```sh
-# 对大的那一组(约 910 MB)执行。按上面互换之后,它叫 data_us.*
+# 对大的那一组(约 910 MB)data.* 执行
 mkdir patched
-python3 -I ys6fo_tool.py patch-cast  release/data_us.ni  patched/data_us  CAST_C210  ドギ
+python3 -I ys6fo_tool.py patch-cast  release/data.ni  patched/data  CAST_C210  ドギ
 
 # 先备份,再用修复后的两个文件覆盖
-cp release/data_us.ni release/data_us.ni.orig
-cp release/data_us.na release/data_us.na.orig
-cp patched/data_us.ni patched/data_us.na release/
+cp release/data.ni release/data.ni.orig
+cp release/data.na release/data.na.orig
+cp patched/data.ni patched/data.na release/
 ```
 
-输出前缀(`patched/data_us`)必须与要替换的那一组同名。然后开始新游戏,检查开场的说话人名字。
+输出前缀(`patched/data`)必须与要替换的那一组同名。然后开始新游戏,检查开场的说话人名字。
 
 其他命令:
 
