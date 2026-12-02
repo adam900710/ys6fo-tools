@@ -13,9 +13,10 @@ Usage:
   ys6fo_tool.py xso2txt  <xso file or dir> <out.txt>
   ys6fo_tool.py patch-cast <file.ni> <out-prefix> <CAST_ID> <name>
       writes <out-prefix>.ni/.na with that cast record renamed (never edits in place)
-  ys6fo_tool.py bgm-button <base.ni> <overlay.ni> <out-prefix>
-      writes <out-prefix>.ni/.na with the overlay's "BGM Type" option buttons added to the
-      Japanese base (Felghana); the overlay archive (data_us.ni/.na) is only read
+  ys6fo_tool.py option-buttons <base.ni> <overlay.ni> <out-prefix>
+      writes <out-prefix>.ni/.na with the overlay's "Voice Volume" and "BGM Type" Option-screen
+      buttons added to the Japanese base (Felghana); the overlay archive (data_us.ni/.na) is
+      only read
   ys6fo_tool.py replace  <file.ni> <entry> <newfile> <out-prefix>
       writes <out-prefix>.ni/.na with one entry (e.g. menu/opbtn.dds) replaced by <newfile>;
       the recompressed data must fit in the old slot (never edits in place)
@@ -206,15 +207,19 @@ def cmd_patch_cast(ni, out_prefix, cast_id, new_name):
 
 
 OPBTN = "menu\\opbtn.dds.z"
-OPBTN_W, OPBTN_BYTES_PER_PX, OPBTN_BGM_ROW = 512, 4, 446
+# MENU\OPBTN.DDS is uncompressed 512x512 32-bit ARGB. In the English overlay's copy,
+# rows 418-445 hold the "Voice Volume" button and rows 446-511 the four "BGM Type"
+# buttons (Oath/PC-88/X68K/Custom); the Japanese base texture has both areas blank.
+OPBTN_W, OPBTN_BYTES_PER_PX, OPBTN_FIRST_ROW = 512, 4, 418
 
 
-def cmd_bgm_button(base_ni, overlay_ni, out_prefix):
-    """Add the 'BGM Type' buttons (Oath/PC-88/X68K/Custom) to the Japanese base.
+def cmd_option_buttons(base_ni, overlay_ni, out_prefix):
+    """Add the Option-screen buttons missing from the Japanese base (Felghana).
 
-    The button logic is in the exe; only its art lives in the English overlay's
-    MENU\\OPBTN.DDS (uncompressed 512x512 ARGB). Copy the bottom rows holding the
-    four BGM Type buttons from the overlay texture into the base texture.
+    The button logic is in the exe; only the art lives in the English overlay's
+    MENU\\OPBTN.DDS. Copy the bottom rows (Voice Volume + BGM Type buttons) from the
+    overlay texture into the base texture. Safe to run on data that already has
+    some of these buttons.
     """
     a = read_entry(base_ni, OPBTN)
     b = read_entry(overlay_ni, OPBTN)
@@ -224,9 +229,9 @@ def cmd_bgm_button(base_ni, overlay_ni, out_prefix):
             or struct.unpack_from("<I", a, 88)[0] != 32
             or len(a) != 128 + OPBTN_W * stride):
         raise SystemExit("OPBTN.DDS layouts differ from the expected 512x512 32-bit ARGB")
-    start = 128 + OPBTN_BGM_ROW * stride
+    start = 128 + OPBTN_FIRST_ROW * stride
     if a[start:] == b[start:]:
-        raise SystemExit("BGM Type buttons are already present in the base texture")
+        raise SystemExit("the Voice Volume and BGM Type buttons are already present")
     new = a[:start] + b[start:]
     replace_entry(base_ni, OPBTN, new, out_prefix)
 
@@ -286,8 +291,8 @@ def main(argv):
         cmd_extract(a[0], a[1], a[2] if len(a) > 2 else None)
     elif op == "patch-cast" and len(a) == 4:
         cmd_patch_cast(*a)
-    elif op == "bgm-button" and len(a) == 3:
-        cmd_bgm_button(*a)
+    elif op == "option-buttons" and len(a) == 3:
+        cmd_option_buttons(*a)
     elif op == "replace" and len(a) == 4:
         ni, entry, newfile, prefix = a
         with open(newfile, "rb") as f:

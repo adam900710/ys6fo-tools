@@ -82,23 +82,31 @@ python3 -I ys6fo_tool.py extract  release/data.ni out '*.xso'  # extract (reads 
 python3 -I ys6fo_tool.py xso2txt  out texts.txt              # dump XSO script text to UTF-8
 ```
 
-### 4. Restoring the BGM type button (audio track selection)
+### 4. Restoring the missing Option-screen buttons (BGM type and voice volume)
 
-The Steam version can switch the background-music arrangement (Oath / PC-88 / X68K / Custom). On
-the Option screen this is a button between "標準に戻す" and "タイトル画面に戻る". With `data_us.*`
-removed, the button is invisible but still clickable (a glow appears where it should be), and it
-cycles the BGM when clicked. The logic is in the exe; only the button art is missing. It lives in
-the overlay's `MENU/OPBTN.DDS`, not in the Japanese data.
+With `data_us.*` removed, two controls on the Option screen lose their artwork but keep working,
+because their logic is in the exe and only the button images are missing. The images live in the
+overlay's `MENU/OPBTN.DDS`, not in the Japanese data:
 
-The `bgm-button` command copies the four "BGM Type" button images from the overlay texture into
-the Japanese texture. The Japanese labels on the rest of the screen stay untouched. You need the
-overlay files you moved away (`data_us.ni` and `data_us.na`); the tool only reads them.
+- the **BGM type** button between "標準に戻す" and "タイトル画面に戻る" (a glow, no button). Clicking
+  it cycles the background-music arrangement: Oath / PC-88 / X68K / Custom;
+- the **voice volume** slider (third slider, below "効果音のボリューム") without its label.
+
+The voice slider is not useless in Japanese mode. The exe plays some English voice lines by itself,
+independent of the scripts (the shop greeting, for example, and some boss lines), from the files in
+`release/vo/`. They follow this slider and the `PlayVoice` / `VoiceVolume` keys in the `[audio]`
+section of `ysf_win.ini`. To mute them, drag the slider to the minimum.
+
+The `option-buttons` command copies the "Voice Volume" and the four "BGM Type" button images from
+the overlay texture into the Japanese texture. The Japanese labels on the rest of the screen stay
+untouched. You need the overlay files you moved away (`data_us.ni` and `data_us.na`); the tool only
+reads them.
 
 ```sh
 # Run on the current release/data.* (it may already contain the step 3 fix).
 # backup/ is wherever you moved data_us.* to.
 mkdir patched2
-python3 -I ys6fo_tool.py bgm-button  release/data.ni  backup/data_us.ni  patched2/data
+python3 -I ys6fo_tool.py option-buttons  release/data.ni  backup/data_us.ni  patched2/data
 
 cp release/data.ni release/data.ni.orig2
 cp release/data.na release/data.na.orig2
@@ -107,13 +115,12 @@ cp patched2/data.ni patched2/data.na release/
 
 Notes:
 
-- The new buttons keep their English labels ("BGM Type: Oath", "BGM Type: PC-88", ...), because
-  no Japanese artwork exists for them.
+- The new buttons keep their English labels ("Voice Volume", "BGM Type: Oath", ...), because no
+  Japanese artwork exists for them.
 - The new texture is larger than the old one, so it is appended to the end of `data.na` (about
-  0.4 MB bigger) and only that entry's index record changes. Nothing else moves.
-- The command refuses to run if the buttons are already present.
-- The "Voice Volume" button from the overlay texture is not restored, because the Japanese Option
-  screen does not use it.
+  0.44 MB bigger) and only that entry's index record changes. Nothing else moves.
+- The command only adds what is missing, so it also works on data that already has the BGM Type
+  buttons. It refuses to run if both are already present.
 
 ### Format notes
 
@@ -211,23 +218,30 @@ python3 -I ys6fo_tool.py extract  release/data.ni out '*.xso'  # 展開(同名�
 python3 -I ys6fo_tool.py xso2txt  out texts.txt              # XSO のテキストを UTF-8 で出力
 ```
 
-### 4. BGM タイプ切り替えボタンの復元(音源選択)
+### 4. オプション画面で欠けているボタンの復元(BGM タイプと音声ボリューム)
 
-Steam 版では BGM のアレンジ(Oath / PC-88 / X68K / Custom)を切り替えられます。オプション画面の
-「標準に戻す」と「タイトル画面に戻る」の間にあるボタンがそれです。`data_us.*` を外すとボタンの
-絵が表示されませんが、クリックはでき(本来の位置に光が出ます)、BGM が切り替わります。処理は
-exe 側にあり、無いのはボタンの画像だけです。画像は日本語データではなく、オーバーレイの
-`MENU/OPBTN.DDS` にあります。
+`data_us.*` を外すと、オプション画面の 2 つの項目は絵が表示されなくなりますが、機能は残ります。
+処理は exe 側にあり、無いのはボタン画像だけだからです。画像は日本語データではなく、
+オーバーレイの `MENU/OPBTN.DDS` にあります。
 
-`bgm-button` コマンドは、オーバーレイのテクスチャから 4 種類の「BGM Type」ボタン画像を日本語の
-テクスチャへコピーします。画面のほかの日本語ラベルは変わりません。移動しておいたオーバーレイの
-ファイル(`data_us.ni` と `data_us.na`)が必要です。ツールはそれらを読み取るだけです。
+- 「標準に戻す」と「タイトル画面に戻る」の間の **BGM タイプ**ボタン(光だけでボタンが無い状態)。
+  クリックすると BGM のアレンジが Oath / PC-88 / X68K / Custom と切り替わります。
+- 「効果音のボリューム」の下の 3 本目のスライダー(**音声ボリューム**)。ラベルが表示されません。
+
+音声スライダーは日本語モードでも無意味ではありません。exe は、スクリプトとは無関係に、いくつかの
+英語ボイスを自分で再生します(たとえばショップのあいさつや、一部のボスの台詞)。ファイルは
+`release/vo/` にあり、このスライダーと `ysf_win.ini` の `[audio]` セクションの `PlayVoice` /
+`VoiceVolume` に従います。消したい場合はスライダーを最小にしてください。
+
+`option-buttons` コマンドは、オーバーレイのテクスチャから「Voice Volume」と 4 種類の
+「BGM Type」ボタン画像を日本語のテクスチャへコピーします。画面のほかの日本語ラベルは変わりません。
+移動しておいたオーバーレイのファイル(`data_us.ni` と `data_us.na`)が必要です。ツールは読み取るだけです。
 
 ```sh
 # 現在の release/data.* に対して実行(手順 3 の修正済みでも可)。
 # backup/ は data_us.* を移動した先のフォルダ。
 mkdir patched2
-python3 -I ys6fo_tool.py bgm-button  release/data.ni  backup/data_us.ni  patched2/data
+python3 -I ys6fo_tool.py option-buttons  release/data.ni  backup/data_us.ni  patched2/data
 
 cp release/data.ni release/data.ni.orig2
 cp release/data.na release/data.na.orig2
@@ -236,13 +250,12 @@ cp patched2/data.ni patched2/data.na release/
 
 注意:
 
-- 追加されるボタンのラベルは英語のまま("BGM Type: Oath"、"BGM Type: PC-88" など)です。
+- 追加されるボタンのラベルは英語のまま("Voice Volume"、"BGM Type: Oath" など)です。
   日本語版の画像は存在しません。
-- 新しいテクスチャは元より大きいため、`data.na` の末尾に追記され(約 0.4 MB 増)、変わるのは
+- 新しいテクスチャは元より大きいため、`data.na` の末尾に追記され(約 0.44 MB 増)、変わるのは
   そのエントリのインデックスだけです。ほかは移動しません。
-- ボタンがすでに入っている場合、コマンドは実行を拒否します。
-- オーバーレイのテクスチャにある「Voice Volume」ボタンは復元しません(日本語のオプション画面では
-  使われないため)。
+- このコマンドは足りない分だけを追加するので、BGM Type ボタンが入っているデータにも使えます。
+  両方がすでに入っている場合は実行を拒否します。
 
 ### 既知の問題・未対応
 
@@ -324,21 +337,28 @@ python3 -I ys6fo_tool.py extract  release/data.ni out '*.xso'  # 解包(读取�
 python3 -I ys6fo_tool.py xso2txt  out texts.txt              # 将 XSO 脚本文本导出为 UTF-8
 ```
 
-### 4. 恢复 BGM 类型按钮(音轨选择)
+### 4. 恢复选项界面缺失的按钮(BGM 类型与语音音量)
 
-Steam 版可以切换背景音乐的编曲(Oath / PC-88 / X68K / Custom)。在选项界面里,它是位于
-“標準に戻す”和“タイトル画面に戻る”之间的按钮。移除 `data_us.*` 之后,这个按钮看不见,但仍然可以
-点击(原位置会出现发光效果),点击后会切换 BGM。逻辑在 exe 里,缺的只是按钮的图片。图片
-不在日文数据里,而在覆盖层的 `MENU/OPBTN.DDS` 中。
+移除 `data_us.*` 之后,选项界面上有两个控件会失去图片但仍然可用,因为它们的逻辑在 exe 里,
+缺的只是按钮图片。图片不在日文数据里,而在覆盖层的 `MENU/OPBTN.DDS` 中:
 
-`bgm-button` 命令会把覆盖层贴图中的四个“BGM Type”按钮图像复制到日文贴图里,界面上其余的
-日文标签保持不变。需要用到你之前移走的覆盖层文件(`data_us.ni` 和 `data_us.na`),工具只会读取它们。
+- 位于“標準に戻す”和“タイトル画面に戻る”之间的 **BGM 类型**按钮(只有一团光,没有按钮)。
+  点击它会在 Oath / PC-88 / X68K / Custom 之间切换背景音乐的编曲;
+- “効果音のボリューム”下面第三个滑块(**语音音量**),没有标签。
+
+日文模式下这个语音滑块并不是没用的。exe 会不经过脚本、自己播放一些英文语音(例如商店的招呼语,
+以及部分 Boss 的台词),文件在 `release/vo/` 里。它们受这个滑块以及 `ysf_win.ini` 的
+`[audio]` 段里的 `PlayVoice` / `VoiceVolume` 控制。想静音的话,把滑块拖到最小即可。
+
+`option-buttons` 命令会把覆盖层贴图中的“Voice Volume”和四个“BGM Type”按钮图像复制到日文贴图里,
+界面上其余的日文标签保持不变。需要用到你之前移走的覆盖层文件(`data_us.ni` 和 `data_us.na`),
+工具只会读取它们。
 
 ```sh
 # 对当前的 release/data.* 执行(其中可以已经包含第 3 步的修复)。
 # backup/ 指你存放 data_us.* 的文件夹。
 mkdir patched2
-python3 -I ys6fo_tool.py bgm-button  release/data.ni  backup/data_us.ni  patched2/data
+python3 -I ys6fo_tool.py option-buttons  release/data.ni  backup/data_us.ni  patched2/data
 
 cp release/data.ni release/data.ni.orig2
 cp release/data.na release/data.na.orig2
@@ -347,11 +367,11 @@ cp patched2/data.ni patched2/data.na release/
 
 注意:
 
-- 新增按钮的标签仍是英文("BGM Type: Oath"、"BGM Type: PC-88" 等),因为没有对应的日文美术资源。
-- 新贴图比原来的大,所以会追加到 `data.na` 末尾(约增大 0.4 MB),只有该条目的索引记录会改变,
+- 新增按钮的标签仍是英文("Voice Volume"、"BGM Type: Oath" 等),因为没有对应的日文美术资源。
+- 新贴图比原来的大,所以会追加到 `data.na` 末尾(约增大 0.44 MB),只有该条目的索引记录会改变,
   其他内容都不会移动。
-- 如果按钮已经存在,命令会拒绝执行。
-- 覆盖层贴图里的 “Voice Volume” 按钮没有恢复,因为日文选项界面不使用它。
+- 该命令只会补上缺少的部分,所以也可以用在已经有 BGM Type 按钮的数据上。如果两者都已存在,
+  命令会拒绝执行。
 
 ### 已知问题 / 未完成
 
