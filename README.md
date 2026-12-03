@@ -2,9 +2,9 @@
 
 **English** · [日本語](#日本語) · [简体中文](#简体中文)
 
-Tools and notes for the Falcom Ys engine archives (`.na` / `.ni` / `.nu`) used by
-*Ys: The Oath in Felghana* (Steam, app 207320). The same engine is shared with
-*Ys VI* and *Ys Origin*.
+Makes the Steam versions of *Ys: The Oath in Felghana* and *Ys VI: The Ark of Napishtim* run in Japanese
+with one command each, plus tools for the Falcom Ys engine archives (`.na` / `.ni` / `.nu`) and scripts
+(`.xso`), which *Ys Origin* shares.
 
 This repository contains **no game data**. You need your own copy of the game.
 
@@ -12,173 +12,90 @@ This repository contains **no game data**. You need your own copy of the game.
 
 ## English
 
-### 1. Getting Japanese text (the language switch)
+### 1. Ys: The Oath in Felghana (Steam): Japanese version
 
-The Steam release of *Ys: The Oath in Felghana* has no official Japanese text, and Steam does
-not offer Japanese for it, but the Japanese data is still shipped. In `release/` there are two
-archive sets:
-
-| Name | Size | Contents |
-|---|---|---|
-| `data.na/.ni/.nu` (+ `data.no`) | ~910 MB, 13,383 entries | Full game data, Japanese text |
-| `data_us.na/.ni/.nu` | ~25 MB, 1,785 entries | Optional English layer: English text, voice IDs and UI textures |
-
-**Move `data_us.na`, `data_us.ni` and `data_us.nu` out of `release/`** (for example into a
-backup folder). Do not rename anything else. The game then starts in Japanese: Japanese text,
-Japanese menu images, and Japanese menu help lines.
-Steam's "Verify integrity of game files" brings the files back.
-
-Why this works (found by disassembling `ysf_win.exe`):
-
-- At startup the exe asks Steam for the game language (`GetCurrentGameLanguage`) and compares it
-  with `japanese`. It treats anything else as English mode.
-- It then tries to open `release\data_us.na`. If that file does not exist, English mode is switched
-  off again, and the overlay is not mounted (a missing `data_us.*` is not an error).
-- The exe contains both an English and a Japanese table of menu help strings (for example
-  "Alter the game's settings." and `システムの設定を行います。`) and picks one by that flag.
-
-An older trick swaps the names of the two sets so that the big set is called `data_us.*`. That
-gives Japanese data too, but `data_us.na` still exists, so the exe stays in English mode and some
-text coming from the exe (such as the help line at the bottom of the Option screen) stays English.
-If you used it, undo the swap first.
-
-### 2. The speaker-name problem
-
-With the overlay gone, the text is Japanese, but the very first speaker label still reads
-**`Dogi`** instead of **`ドギ`**.
-
-Cause: scripts refer to speakers only by cast ID (for example `C210_Move1`), and the engine
-reads the display name from `MISC/CASTINFO.DAT`. In the Japanese base data, the record
-`CAST_C210` (Dogi) already contains the English string `Dogi`. It is the only plain-ASCII
-name in that table, so removing the overlay cannot fix it: the Japanese data itself has the
-English name.
-
-### 3. Fixing it with the script
-
-Requires Python 3 only (standard library, no dependencies). The tool never edits files in
-place: it writes a patched copy of the `.ni`/`.na` pair, with one `CASTINFO.DAT` entry changed
-(4 bytes of text). All other entries and offsets stay identical.
+The Steam release ships the Japanese game data (`data.*`) plus an English overlay (`data_us.*`) with the
+English text, art and Steam-only extras (voice, music-type button). Without the overlay the game runs in
+Japanese, but Dogi's name label is in English in the Japanese data, and the Option-screen buttons for the
+music type and voice volume exist only in the overlay's artwork. `ysf-patch` takes care of all of it. Close
+the game, then give it the game folder. It patches in place and keeps every replaced file as `.backup`:
 
 ```sh
-# Run on the BIG (~910 MB) pair, data.*
-mkdir patched
-python3 -I ys6fo_tool.py patch-cast  release/data.ni  patched/data  CAST_C210  ドギ
-
-# Back up, then copy the two patched files over the originals
-cp release/data.ni release/data.ni.orig
-cp release/data.na release/data.na.orig
-cp patched/data.ni patched/data.na release/
+GAME="$HOME/.local/share/Steam/steamapps/common/Ys The Oath in Felghana"   # your game folder
+python3 -I ys6fo_tool.py ysf-patch "$GAME"
 ```
 
-The output prefix (`patched/data`) must have the same base name as the pair it replaces.
-Start a new game and check the opening speaker label.
+What changes, and why:
+- `release/data_us.*`: renamed to `.backup`, so the game no longer loads the English overlay.
+- `release/data.ni`, `release/data.na`: Dogi's name label fixed, and the missing Option-screen buttons
+  (music type, voice volume) added back.
 
-Other commands:
-
-```sh
-python3 -I ys6fo_tool.py info     release/data.ni            # header / consistency check
-python3 -I ys6fo_tool.py list     release/data.ni            # list entries
-python3 -I ys6fo_tool.py extract  release/data.ni out '*.xso'  # extract (reads sibling .na)
-python3 -I ys6fo_tool.py xso2txt  out texts.txt              # dump XSO script text to UTF-8
-```
-
-### 4. Restoring the missing Option-screen buttons (BGM type and voice volume)
-
-With `data_us.*` removed, two controls on the Option screen lose their artwork but keep working,
-because their logic is in the exe and only the button images are missing. The images live in the
-overlay's `MENU/OPBTN.DDS`, not in the Japanese data:
-
-- the **BGM type** button between "標準に戻す" and "タイトル画面に戻る" (a glow, no button). Clicking
-  it cycles the background-music arrangement: Oath / PC-88 / X68K / Custom;
-- the **voice volume** slider (third slider, below "効果音のボリューム") without its label.
-
-The voice slider is not useless in Japanese mode. The exe plays some English voice lines by itself,
-independent of the scripts (the shop greeting, for example, and some boss lines), from the files in
-`release/vo/`. They follow this slider and the `PlayVoice` / `VoiceVolume` keys in the `[audio]`
-section of `ysf_win.ini`. To mute them, drag the slider to the minimum.
-
-The `option-buttons` command copies the "Voice Volume" and the four "BGM Type" button images from
-the overlay texture into the Japanese texture. The Japanese labels on the rest of the screen stay
-untouched. You need the overlay files you moved away (`data_us.ni` and `data_us.na`); the tool only
-reads them.
-
-```sh
-# Run on the current release/data.* (it may already contain the step 3 fix).
-# backup/ is wherever you moved data_us.* to.
-mkdir patched2
-python3 -I ys6fo_tool.py option-buttons  release/data.ni  backup/data_us.ni  patched2/data
-
-cp release/data.ni release/data.ni.orig2
-cp release/data.na release/data.na.orig2
-cp patched2/data.ni patched2/data.na release/
-```
+If the files are not as expected, or the game is already patched, the command stops and changes nothing.
 
 Notes:
+- **Undo.** Delete the patched file and rename its `.backup` back. Steam's "Verify integrity" and game
+  updates restore the originals too; delete the `.backup` files before running the command again.
+- **Voice.** Some English-only voice lines still play. Lower the voice-volume slider (its label is back)
+  to mute them.
+- Tested with Proton on Linux only.
 
-- The new buttons keep their English labels ("Voice Volume", "BGM Type: Oath", ...), because no
-  Japanese artwork exists for them.
-- The new texture is larger than the old one, so it is appended to the end of `data.na` (about
-  0.44 MB bigger) and only that entry's index record changes. Nothing else moves.
-- The command only adds what is missing, so it also works on data that already has the BGM Type
-  buttons. It refuses to run if both are already present.
-
-### 5. Ys VI (Steam): Japanese version
+### 2. Ys VI (Steam): Japanese version
 
 The Steam release ships the Japanese game data plus an English overlay (`data_us.*`) that also carries
 the Steam-only features (achievements, save-point warp, new images). The game does not start without
-the overlay, so the trick from section 1 does not work. Instead, `ys6-patch` builds Japanese versions
-of the files that need it. You only give it the game folder.
+the overlay, so it cannot simply be removed. Instead, `ys6-patch` builds Japanese versions of the files
+that need it. Close the game, then give it the game folder. It patches in place and keeps every replaced
+file as `.backup`:
 
-1. **Patch and install.** The game folder is only read; the changed files are written to a new folder,
-   which you then copy over the game:
+```sh
+GAME="$HOME/.local/share/Steam/steamapps/common/Ys VI"     # your Ys VI game folder
+python3 -I ys6fo_tool.py ys6-patch "$GAME"
+```
 
-   ```sh
-   GAME="$HOME/.local/share/Steam/steamapps/common/Ys VI"     # your Ys VI game folder
+What changes, and why:
+- `release/data_us.*`: the overlay with its text and art switched back to Japanese, keeping the Steam
+  features.
+- `ys6_win.exe`, `ys6_win_dx9.exe`: built-in UI text (menu help, shop, ...) switched to Japanese, plus
+  a font fix so Japanese text displays correctly.
 
-   python3 -I ys6fo_tool.py ys6-patch  "$GAME"  patched       # `patched` must not exist yet
+Everything is checked against the expected unmodified Steam files first; otherwise the command stops
+and changes nothing.
 
-   # back up the files that change, then copy the patched ones over them
-   for f in ys6_win.exe ys6_win_dx9.exe release/data_us.ni release/data_us.na release/data_us.nu; do
-     cp -p "$GAME/$f" "$GAME/$f.orig"
-   done
-   cp -r patched/. "$GAME"/
-   ```
+One more step: **set the hero's name.** The exe fills in the hero's name from `PlayerName` in
+`ys6_win.ini` (default `Adol Christin`), so Japanese lines would say "Adol". With the game closed, set it
+to `PlayerName="アドル クリスティン"`, with an ASCII space between the parts. The file must contain
+**CP932** bytes, not UTF-8, and don't use `アドル＝クリスティン` (the exe turns it back into the English
+name). Under Proton the file is at
+`compatdata/312540/pfx/drive_c/users/steamuser/Saved Games/FALCOM/ys6_win/ys6_win.ini`:
 
-   What changes, and why:
-   - `release/data_us.*`: the overlay with its text and art switched back to Japanese, keeping the Steam
-     features.
-   - `ys6_win.exe`, `ys6_win_dx9.exe`: built-in UI text (menu help, shop, ...) switched to Japanese, plus
-     a font fix so Japanese text displays correctly. You no longer need to move `im04.dt` / `im04.fot`.
-
-   Everything is checked against the expected unmodified Steam files first; otherwise the command stops
-   and writes nothing.
-
-2. **Set the hero's name.** The exe fills in the hero's name from `PlayerName` in `ys6_win.ini`
-   (default `Adol Christin`), so Japanese lines would say "Adol". With the game closed, set it to
-   `PlayerName="アドル クリスティン"`, with an ASCII space between the parts. The file must contain
-   **CP932** bytes, not UTF-8, and don't use `アドル＝クリスティン` (the exe turns it back into the English
-   name). Under Proton the file is at
-   `compatdata/312540/pfx/drive_c/users/steamuser/Saved Games/FALCOM/ys6_win/ys6_win.ini`:
-
-   ```sh
-   python3 - <<'EOF'
-   import os
-   p = os.path.expanduser("~/.local/share/Steam/steamapps/compatdata/312540/pfx/drive_c/users/steamuser/Saved Games/FALCOM/ys6_win/ys6_win.ini")
-   b = open(p, "rb").read()
-   open(p + ".bak", "wb").write(b)
-   open(p, "wb").write(b.replace(b'PlayerName="Adol Christin"', 'PlayerName="アドル クリスティン"'.encode("cp932")))
-   EOF
-   ```
+```sh
+python3 - <<'EOF'
+import os
+p = os.path.expanduser("~/.local/share/Steam/steamapps/compatdata/312540/pfx/drive_c/users/steamuser/Saved Games/FALCOM/ys6_win/ys6_win.ini")
+b = open(p, "rb").read()
+open(p + ".bak", "wb").write(b)
+open(p, "wb").write(b.replace(b'PlayerName="Adol Christin"', 'PlayerName="アドル クリスティン"'.encode("cp932")))
+EOF
+```
 
 Notes:
-
 - **Saves.** Saves from the Japanese version are compatible, but the newer Steam features (such as the
   teleport list) have no data in them. Replaying the game is recommended; it is not a long game.
+- **Undo.** Delete the patched file and rename its `.backup` back. Steam's "Verify integrity" and game
+  updates restore the originals too; delete the `.backup` files before running the command again.
 - **Limits.** A few messages stay English: error messages, Steam-only menus and leaderboards, the
-  localization credits. Steam's "Verify integrity" and game updates restore the original files; just run
-  the steps again. Tested with Proton on Linux only.
+  localization credits. Tested with Proton on Linux only.
 - **Provenance.** The mapping (`ys6_patch_map.json`) was generated by an LLM (Claude) comparing the
   Japanese and English data, with human review. Please report any English or misplaced line.
+
+### Other commands
+
+```sh
+python3 -I ys6fo_tool.py info     release/data.ni               # check an index
+python3 -I ys6fo_tool.py list     release/data.ni               # list the entries
+python3 -I ys6fo_tool.py extract  release/data.ni out '*.xso'   # extract (reads the sibling .na)
+python3 -I ys6fo_tool.py xso2txt  out texts.txt                 # dump XSO script text as UTF-8
+```
 
 ### Format notes
 
@@ -191,9 +108,9 @@ Notes:
 
 ### Known issues / not done
 
-- Only Dogi's cast name has been checked and fixed. Other English leftovers may exist.
+- Tested only with the Steam versions on Linux (Proton); Windows is untested.
+- Other English leftovers may exist; please report them.
 - The tool cannot (yet) rebuild archives from scratch or convert edited text back to `.xso`.
-- Tested only on Linux with the Steam version as of December 2026.
 
 ### Credits and license
 
@@ -208,175 +125,95 @@ Use at your own risk and keep backups.
 
 ## 日本語
 
-### 1. 日本語テキストにする方法(言語切り替え)
+### 1. Ys: The Oath in Felghana(Steam):日本語版
 
-Steam 版『イースフェルガナの誓い』には公式の日本語テキストがなく、Steam 側にも日本語の選択肢は
-ありませんが、日本語データ自体は同梱されています。`release/` には 2 組のアーカイブがあります。
-
-| 名前 | サイズ | 内容 |
-|---|---|---|
-| `data.na/.ni/.nu`(+ `data.no`) | 約 910 MB・13,383 エントリ | ゲーム本体のデータ(日本語テキスト) |
-| `data_us.na/.ni/.nu` | 約 25 MB・1,785 エントリ | 任意の英語レイヤー(英語テキスト、ボイス ID、UI テクスチャ) |
-
-**`data_us.na`・`data_us.ni`・`data_us.nu` を `release/` の外へ移動**してください(バックアップ用
-フォルダなど)。ほかのファイルの名前は変えません。これでゲームは日本語で起動し、テキスト・
-メニュー画像・メニューのヘルプ文がすべて日本語になります。
-Steam の「ゲームファイルの整合性を確認」で元に戻せます。
-
-仕組み(`ysf_win.exe` を逆アセンブルして確認):
-
-- 起動時に exe が Steam からゲームの言語(`GetCurrentGameLanguage`)を取得し、`japanese` と比較します。
-  それ以外は英語モードとして扱います。
-- 続いて `release\data_us.na` を開こうとします。ファイルが無ければ英語モードは再び解除され、
-  オーバーレイもマウントされません(`data_us.*` が無くてもエラーにはなりません)。
-- exe にはメニューのヘルプ文が英語版と日本語版の両方(例:"Alter the game's settings." と
-  `システムの設定を行います。`)入っており、このフラグで切り替わります。
-
-古い方法として、2 組の名前を入れ替えて大きい方を `data_us.*` にするやり方もあります。これでも
-データは日本語になりますが、`data_us.na` が存在するため exe は英語モードのままで、exe 由来の
-テキスト(オプション画面下部のヘルプ文など)が英語のまま残ります。この方法を使った場合は、
-先に入れ替えを元に戻してください。
-
-### 2. 話者名の問題
-
-オーバーレイを外すとテキストは日本語になりますが、冒頭の話者名が **`ドギ`** ではなく
-**`Dogi`** のままです。
-
-原因:スクリプトは話者をキャスト ID(例:`C210_Move1`)でしか参照せず、表示名は
-`MISC/CASTINFO.DAT` から読み込まれます。日本語の元データでも `CAST_C210`(ドギ)のレコードに
-英語の文字列 `Dogi` が入っています(このテーブルで唯一の ASCII 名です)。日本語データ自体が
-英語名なので、オーバーレイを外しても直りません。
-
-### 3. スクリプトでの修正方法
-
-Python 3 のみ必要です(標準ライブラリのみ)。このツールはファイルを直接上書きせず、
-`CASTINFO.DAT` の 1 エントリ(テキスト 4 バイト)だけを書き換えた `.ni`/`.na` のコピーを出力します。
-他のエントリとオフセットは変わりません。
+Steam 版には、日本語のゲームデータ(`data.*`)と、英語のテキスト・画像・Steam 版限定の要素(ボイス、
+BGM タイプの切り替え)を含む英語オーバーレイ(`data_us.*`)が入っています。オーバーレイが無くても
+ゲームは日本語で動きますが、日本語データではドギの名前表示が英語になっており、BGM タイプと音声
+ボリュームのオプションボタンはオーバーレイの画像にしかありません。`ysf-patch` がすべて
+処理します。ゲームを終了してから、ゲームのフォルダを指定してください。その場で変更し、置き換えた
+ファイルはすべて `.backup` として残します:
 
 ```sh
-# 大きい方(約 910 MB)の組 data.* に対して実行
-mkdir patched
-python3 -I ys6fo_tool.py patch-cast  release/data.ni  patched/data  CAST_C210  ドギ
-
-# バックアップしてから、修正済み 2 ファイルを上書き
-cp release/data.ni release/data.ni.orig
-cp release/data.na release/data.na.orig
-cp patched/data.ni patched/data.na release/
+GAME="$HOME/.local/share/Steam/steamapps/common/Ys The Oath in Felghana"   # your game folder
+python3 -I ys6fo_tool.py ysf-patch "$GAME"
 ```
 
-出力プレフィックス(`patched/data`)は置き換える組と同じ名前にしてください。
-新規ゲームを開始し、冒頭の話者名を確認してください。
+変更されるファイルとその理由:
+- `release/data_us.*`: `.backup` に名前を変更し、英語オーバーレイが読み込まれないようにします。
+- `release/data.ni`、`release/data.na`: ドギの名前表示を修正し、欠けているオプション画面のボタン
+  (BGM タイプ、音声ボリューム)を戻します。
 
-その他のコマンド:
+想定どおりのファイルでない場合や、すでにパッチ済みの場合は、何も変更せずに停止します。
 
-```sh
-python3 -I ys6fo_tool.py info     release/data.ni            # ヘッダ/整合性チェック
-python3 -I ys6fo_tool.py list     release/data.ni            # エントリ一覧
-python3 -I ys6fo_tool.py extract  release/data.ni out '*.xso'  # 展開(同名の .na を読む)
-python3 -I ys6fo_tool.py xso2txt  out texts.txt              # XSO のテキストを UTF-8 で出力
-```
+補足:
+- **元に戻す。** 変更後のファイルを削除し、`.backup` を元の名前に戻します。Steam の「ゲームファイルの
+  整合性を確認」やアップデートでも元に戻ります。コマンドを再実行する前に `.backup` を削除してください。
+- **ボイス。** 英語のみのボイスが一部再生されます。消すには音声ボリュームのスライダー(ラベルは戻って
+  います)を下げてください。
+- 確認したのは Linux の Proton のみです。
 
-### 4. オプション画面で欠けているボタンの復元(BGM タイプと音声ボリューム)
-
-`data_us.*` を外すと、オプション画面の 2 つの項目は絵が表示されなくなりますが、機能は残ります。
-処理は exe 側にあり、無いのはボタン画像だけだからです。画像は日本語データではなく、
-オーバーレイの `MENU/OPBTN.DDS` にあります。
-
-- 「標準に戻す」と「タイトル画面に戻る」の間の **BGM タイプ**ボタン(光だけでボタンが無い状態)。
-  クリックすると BGM のアレンジが Oath / PC-88 / X68K / Custom と切り替わります。
-- 「効果音のボリューム」の下の 3 本目のスライダー(**音声ボリューム**)。ラベルが表示されません。
-
-音声スライダーは日本語モードでも無意味ではありません。exe は、スクリプトとは無関係に、いくつかの
-英語ボイスを自分で再生します(たとえばショップのあいさつや、一部のボスの台詞)。ファイルは
-`release/vo/` にあり、このスライダーと `ysf_win.ini` の `[audio]` セクションの `PlayVoice` /
-`VoiceVolume` に従います。消したい場合はスライダーを最小にしてください。
-
-`option-buttons` コマンドは、オーバーレイのテクスチャから「Voice Volume」と 4 種類の
-「BGM Type」ボタン画像を日本語のテクスチャへコピーします。画面のほかの日本語ラベルは変わりません。
-移動しておいたオーバーレイのファイル(`data_us.ni` と `data_us.na`)が必要です。ツールは読み取るだけです。
-
-```sh
-# 現在の release/data.* に対して実行(手順 3 の修正済みでも可)。
-# backup/ は data_us.* を移動した先のフォルダ。
-mkdir patched2
-python3 -I ys6fo_tool.py option-buttons  release/data.ni  backup/data_us.ni  patched2/data
-
-cp release/data.ni release/data.ni.orig2
-cp release/data.na release/data.na.orig2
-cp patched2/data.ni patched2/data.na release/
-```
-
-注意:
-
-- 追加されるボタンのラベルは英語のまま("Voice Volume"、"BGM Type: Oath" など)です。
-  日本語版の画像は存在しません。
-- 新しいテクスチャは元より大きいため、`data.na` の末尾に追記され(約 0.44 MB 増)、変わるのは
-  そのエントリのインデックスだけです。ほかは移動しません。
-- このコマンドは足りない分だけを追加するので、BGM Type ボタンが入っているデータにも使えます。
-  両方がすでに入っている場合は実行を拒否します。
-
-### 5. Ys VI(Steam):日本語版
+### 2. Ys VI(Steam):日本語版
 
 Steam 版には、日本語のゲームデータと、Steam 版限定の機能(実績、セーブポイントへのワープ、新規画像)も
 含む英語オーバーレイ(`data_us.*`)が入っています。オーバーレイが無いとゲームが起動しないため、
-手順 1 の方法は使えません。代わりに `ys6-patch` が、必要なファイルを日本語化したものを作ります。
-指定するのはゲームのフォルダだけです。
+単純に外すことはできません。代わりに `ys6-patch` が、必要なファイルを日本語化したものを作ります。
+ゲームを終了してから、ゲームのフォルダを指定してください。その場で変更し、置き換えたファイルは
+すべて `.backup` として残します:
 
-1. **パッチを作って入れる。** ゲームのフォルダは読み取るだけで、変更後のファイルは新しいフォルダに
-   書き出されます。それをゲームのフォルダへコピーします:
+```sh
+GAME="$HOME/.local/share/Steam/steamapps/common/Ys VI"     # your Ys VI game folder
+python3 -I ys6fo_tool.py ys6-patch "$GAME"
+```
 
-   ```sh
-   GAME="$HOME/.local/share/Steam/steamapps/common/Ys VI"     # your Ys VI game folder
+変更されるファイルとその理由:
+- `release/data_us.*`: テキストと画像を日本語に戻したオーバーレイ(Steam 版の機能は残ります)。
+- `ys6_win.exe`、`ys6_win_dx9.exe`: 内蔵の UI 文字(メニューのヘルプ、ショップなど)を日本語にし、
+  日本語が正しく表示されるようフォントも修正します。
 
-   python3 -I ys6fo_tool.py ys6-patch  "$GAME"  patched       # `patched` must not exist yet
+事前に、想定どおり未変更の Steam 版ファイルかどうかを確認し、違う場合は何も変更せずに停止します。
 
-   # back up the files that change, then copy the patched ones over them
-   for f in ys6_win.exe ys6_win_dx9.exe release/data_us.ni release/data_us.na release/data_us.nu; do
-     cp -p "$GAME/$f" "$GAME/$f.orig"
-   done
-   cp -r patched/. "$GAME"/
-   ```
+もう 1 つの手順: **主人公の名前を設定する。** exe は主人公の名前を `ys6_win.ini` の `PlayerName`
+(初期値 `Adol Christin`)から埋めるため、日本語の台詞が「Adol」になってしまいます。ゲームを終了した
+状態で `PlayerName="アドル クリスティン"`(2 つの部分の間は半角スペース)に変更してください。ファイルは
+UTF-8 ではなく **CP932** のバイト列である必要があり、`アドル＝クリスティン` は使わないでください
+(exe が英語名に戻してしまいます)。Proton では次の場所にあります:
+`compatdata/312540/pfx/drive_c/users/steamuser/Saved Games/FALCOM/ys6_win/ys6_win.ini`
 
-   変更されるファイルとその理由:
-   - `release/data_us.*`: テキストと画像を日本語に戻したオーバーレイ(Steam 版の機能は残ります)。
-   - `ys6_win.exe`、`ys6_win_dx9.exe`: 内蔵の UI 文字(メニューのヘルプ、ショップなど)を日本語にし、
-     日本語が正しく表示されるようフォントも修正します。`im04.dt` / `im04.fot` を移動する必要はもう
-     ありません。
-
-   事前に、想定どおり未変更の Steam 版ファイルかどうかを確認し、違う場合は何も書かずに停止します。
-
-2. **主人公の名前を設定する。** exe は主人公の名前を `ys6_win.ini` の `PlayerName`(初期値
-   `Adol Christin`)から埋めるため、日本語の台詞が「Adol」になってしまいます。ゲームを終了した状態で
-   `PlayerName="アドル クリスティン"`(2 つの部分の間は半角スペース)に変更してください。ファイルは
-   UTF-8 ではなく **CP932** のバイト列である必要があり、`アドル＝クリスティン` は使わないでください
-   (exe が英語名に戻してしまいます)。Proton では次の場所にあります:
-   `compatdata/312540/pfx/drive_c/users/steamuser/Saved Games/FALCOM/ys6_win/ys6_win.ini`
-
-   ```sh
-   python3 - <<'EOF'
-   import os
-   p = os.path.expanduser("~/.local/share/Steam/steamapps/compatdata/312540/pfx/drive_c/users/steamuser/Saved Games/FALCOM/ys6_win/ys6_win.ini")
-   b = open(p, "rb").read()
-   open(p + ".bak", "wb").write(b)
-   open(p, "wb").write(b.replace(b'PlayerName="Adol Christin"', 'PlayerName="アドル クリスティン"'.encode("cp932")))
-   EOF
-   ```
+```sh
+python3 - <<'EOF'
+import os
+p = os.path.expanduser("~/.local/share/Steam/steamapps/compatdata/312540/pfx/drive_c/users/steamuser/Saved Games/FALCOM/ys6_win/ys6_win.ini")
+b = open(p, "rb").read()
+open(p + ".bak", "wb").write(b)
+open(p, "wb").write(b.replace(b'PlayerName="Adol Christin"', 'PlayerName="アドル クリスティン"'.encode("cp932")))
+EOF
+```
 
 補足:
-
 - **セーブ。** 日本語版のセーブは互換性がありますが、Steam 版の新機能(ワープの一覧など)のデータは
   含まれていません。最初からやり直すことをおすすめします(長いゲームではありません)。
-- **制限。** エラーメッセージ、Steam 版限定のメニューやリーダーボード、ローカライズ担当の
-  クレジットなど、一部は英語のままです。Steam の「ゲームファイルの整合性を確認」やアップデートで
-  元のファイルに戻るので、その場合は手順をもう一度行ってください。確認したのは Linux の Proton のみです。
+- **元に戻す。** 変更後のファイルを削除し、`.backup` を元の名前に戻します。Steam の「ゲームファイルの
+  整合性を確認」やアップデートでも元に戻ります。コマンドを再実行する前に `.backup` を削除してください。
+- **制限。** エラーメッセージ、Steam 版限定のメニューやリーダーボード、ローカライズ担当のクレジットなど、
+  一部は英語のままです。確認したのは Linux の Proton のみです。
 - **出自。** マッピング(`ys6_patch_map.json`)は LLM(Claude)が日本語版と英語版のデータを比較して
   生成し、人間が確認しました。英語のまま残る行や位置のずれた行があれば報告してください。
 
+### その他のコマンド
+
+```sh
+python3 -I ys6fo_tool.py info     release/data.ni               # check an index
+python3 -I ys6fo_tool.py list     release/data.ni               # list the entries
+python3 -I ys6fo_tool.py extract  release/data.ni out '*.xso'   # extract (reads the sibling .na)
+python3 -I ys6fo_tool.py xso2txt  out texts.txt                 # dump XSO script text as UTF-8
+```
+
 ### 既知の問題・未対応
 
-- 確認・修正したのはドギのキャスト名のみです。ほかにも英語の残りがある可能性があります。
+- 確認したのは Linux(Proton)上の Steam 版のみで、Windows は未確認です。
+- ほかにも英語が残っている箇所があるかもしれません。見つけたら報告してください。
 - アーカイブの再構築や、編集したテキストの `.xso` への書き戻しは未実装です。
-- 2026 年 12 月時点の Steam 版を Linux でのみ検証しています。
 
 ### クレジットとライセンス
 
@@ -390,162 +227,89 @@ Steam 版には、日本語のゲームデータと、Steam 版限定の機能(�
 
 ## 简体中文
 
-### 1. 显示日文文本(语言切换)
+### 1. Ys: The Oath in Felghana(Steam):日文版
 
-《伊苏:菲尔盖纳的誓约》Steam 版没有官方日文文本,Steam 里也没有日语选项,但游戏里其实带有
-日文数据。`release/` 目录下有两组归档:
-
-| 名称 | 大小 | 内容 |
-|---|---|---|
-| `data.na/.ni/.nu`(+ `data.no`) | 约 910 MB,13,383 个条目 | 完整的游戏数据(日文文本) |
-| `data_us.na/.ni/.nu` | 约 25 MB,1,785 个条目 | 可选的英文层:英文文本、语音 ID 和界面贴图 |
-
-**把 `data_us.na`、`data_us.ni`、`data_us.nu` 移出 `release/` 目录**(例如放进备份文件夹),
-其他文件不用改名。游戏随后会以日文启动:文本、菜单图片和菜单帮助提示行都是日文。
-Steam 的“验证游戏文件完整性”可以把它们恢复回来。
-
-原理(通过反汇编 `ysf_win.exe` 得到):
-
-- 启动时 exe 会向 Steam 查询游戏语言(`GetCurrentGameLanguage`),并与 `japanese` 比较,
-  不是日语就按英文模式处理。
-- 随后它会尝试打开 `release\data_us.na`。如果该文件不存在,英文模式会被重新关闭,
-  覆盖层也不会被挂载(缺少 `data_us.*` 不会报错)。
-- exe 内置了英文和日文两套菜单帮助文字(例如 "Alter the game's settings." 和
-  `システムの設定を行います。`),由这个标志位选择。
-
-旧的做法是把两组文件的名字互换,让大的一组叫 `data_us.*`。这样数据虽然是日文,但
-`data_us.na` 仍然存在,exe 依然处于英文模式,来自 exe 的文字(比如选项界面底部的帮助行)
-仍是英文。如果用过这个办法,请先把改名还原。
-
-### 2. 说话人名字问题
-
-去掉覆盖层之后文本已是日文,但开场第一个说话人名字仍然显示为 **`Dogi`**,而不是 **`ドギ`**。
-
-原因:脚本只通过角色 ID(例如 `C210_Move1`)引用说话人,显示的名字是从
-`MISC/CASTINFO.DAT` 读取的。在日文原始数据里,`CAST_C210`(ドギ)这条记录本身就写着英文
-`Dogi`(这是该表里唯一的纯 ASCII 名字)。日文数据本身就是英文名,所以去掉覆盖层也无法解决。
-
-### 3. 用脚本修复
-
-只需要 Python 3(仅标准库,无依赖)。该工具不会原地修改文件,而是输出一份修改后的
-`.ni`/`.na` 副本,只改动 `CASTINFO.DAT` 的一个条目(4 个字节的文本),其余条目和偏移保持不变。
+Steam 版带有日文游戏数据(`data.*`),以及一个英文覆盖层(`data_us.*`),里面有英文文本、图片和 Steam 版
+专有的内容(语音、音乐类型切换)。没有覆盖层游戏也能以日文运行,但日文数据里 Dogi 的名字标签是英文的,
+而音乐类型和语音音量的选项按钮只存在于覆盖层的图片中。`ysf-patch` 会处理这一切。请先关闭游戏,再提供
+游戏文件夹。它直接在原处修改,并把每个被替换的文件保留为 `.backup`:
 
 ```sh
-# 对大的那一组(约 910 MB)data.* 执行
-mkdir patched
-python3 -I ys6fo_tool.py patch-cast  release/data.ni  patched/data  CAST_C210  ドギ
-
-# 先备份,再用修复后的两个文件覆盖
-cp release/data.ni release/data.ni.orig
-cp release/data.na release/data.na.orig
-cp patched/data.ni patched/data.na release/
+GAME="$HOME/.local/share/Steam/steamapps/common/Ys The Oath in Felghana"   # your game folder
+python3 -I ys6fo_tool.py ysf-patch "$GAME"
 ```
 
-输出前缀(`patched/data`)必须与要替换的那一组同名。然后开始新游戏,检查开场的说话人名字。
+改动的文件及原因:
+- `release/data_us.*`:改名为 `.backup`,游戏就不会再加载英文覆盖层。
+- `release/data.ni`、`release/data.na`:修正 Dogi 的名字标签,并补回缺失的选项界面按钮(音乐类型、
+  语音音量)。
 
-其他命令:
-
-```sh
-python3 -I ys6fo_tool.py info     release/data.ni            # 检查文件头/一致性
-python3 -I ys6fo_tool.py list     release/data.ni            # 列出条目
-python3 -I ys6fo_tool.py extract  release/data.ni out '*.xso'  # 解包(读取同名 .na)
-python3 -I ys6fo_tool.py xso2txt  out texts.txt              # 将 XSO 脚本文本导出为 UTF-8
-```
-
-### 4. 恢复选项界面缺失的按钮(BGM 类型与语音音量)
-
-移除 `data_us.*` 之后,选项界面上有两个控件会失去图片但仍然可用,因为它们的逻辑在 exe 里,
-缺的只是按钮图片。图片不在日文数据里,而在覆盖层的 `MENU/OPBTN.DDS` 中:
-
-- 位于“標準に戻す”和“タイトル画面に戻る”之间的 **BGM 类型**按钮(只有一团光,没有按钮)。
-  点击它会在 Oath / PC-88 / X68K / Custom 之间切换背景音乐的编曲;
-- “効果音のボリューム”下面第三个滑块(**语音音量**),没有标签。
-
-日文模式下这个语音滑块并不是没用的。exe 会不经过脚本、自己播放一些英文语音(例如商店的招呼语,
-以及部分 Boss 的台词),文件在 `release/vo/` 里。它们受这个滑块以及 `ysf_win.ini` 的
-`[audio]` 段里的 `PlayVoice` / `VoiceVolume` 控制。想静音的话,把滑块拖到最小即可。
-
-`option-buttons` 命令会把覆盖层贴图中的“Voice Volume”和四个“BGM Type”按钮图像复制到日文贴图里,
-界面上其余的日文标签保持不变。需要用到你之前移走的覆盖层文件(`data_us.ni` 和 `data_us.na`),
-工具只会读取它们。
-
-```sh
-# 对当前的 release/data.* 执行(其中可以已经包含第 3 步的修复)。
-# backup/ 指你存放 data_us.* 的文件夹。
-mkdir patched2
-python3 -I ys6fo_tool.py option-buttons  release/data.ni  backup/data_us.ni  patched2/data
-
-cp release/data.ni release/data.ni.orig2
-cp release/data.na release/data.na.orig2
-cp patched2/data.ni patched2/data.na release/
-```
-
-注意:
-
-- 新增按钮的标签仍是英文("Voice Volume"、"BGM Type: Oath" 等),因为没有对应的日文美术资源。
-- 新贴图比原来的大,所以会追加到 `data.na` 末尾(约增大 0.44 MB),只有该条目的索引记录会改变,
-  其他内容都不会移动。
-- 该命令只会补上缺少的部分,所以也可以用在已经有 BGM Type 按钮的数据上。如果两者都已存在,
-  命令会拒绝执行。
-
-### 5. Ys VI(Steam):日文版
-
-Steam 版带有日文游戏数据,以及一个英文覆盖层(`data_us.*`),其中还包含 Steam 版专有的功能(成就、存档点
-传送、新图片)。没有覆盖层游戏无法启动,所以第 1 节的方法行不通。改用 `ys6-patch`,它会为需要的文件
-生成日文版本。你只需要提供游戏文件夹。
-
-1. **生成并安装补丁。** 游戏文件夹只会被读取,改动后的文件写到一个新文件夹里,再由你复制到游戏中:
-
-   ```sh
-   GAME="$HOME/.local/share/Steam/steamapps/common/Ys VI"     # your Ys VI game folder
-
-   python3 -I ys6fo_tool.py ys6-patch  "$GAME"  patched       # `patched` must not exist yet
-
-   # back up the files that change, then copy the patched ones over them
-   for f in ys6_win.exe ys6_win_dx9.exe release/data_us.ni release/data_us.na release/data_us.nu; do
-     cp -p "$GAME/$f" "$GAME/$f.orig"
-   done
-   cp -r patched/. "$GAME"/
-   ```
-
-   改动的文件及原因:
-   - `release/data_us.*`:把文本和图片换回日文的覆盖层(保留 Steam 版的功能)。
-   - `ys6_win.exe`、`ys6_win_dx9.exe`:把内置的界面文字(菜单帮助、商店等)换成日文,并修正字体,
-     让日文能正确显示。不再需要移走 `im04.dt` / `im04.fot`。
-
-   写入之前会先检查这些是不是预期的、未被修改的 Steam 版文件,否则命令会停止且不写入任何内容。
-
-2. **设置主角的名字。** exe 从 `ys6_win.ini` 的 `PlayerName`(默认 `Adol Christin`)读取主角的名字,
-   所以日文台词里会出现“Adol”。在游戏关闭的状态下,把它改成 `PlayerName="アドル クリスティン"`
-   (两部分之间用半角空格)。文件必须是 **CP932** 字节,而不是 UTF-8,也不要使用 `アドル＝クリスティン`
-   (exe 会把它改回英文名)。在 Proton 下该文件位于
-   `compatdata/312540/pfx/drive_c/users/steamuser/Saved Games/FALCOM/ys6_win/ys6_win.ini`:
-
-   ```sh
-   python3 - <<'EOF'
-   import os
-   p = os.path.expanduser("~/.local/share/Steam/steamapps/compatdata/312540/pfx/drive_c/users/steamuser/Saved Games/FALCOM/ys6_win/ys6_win.ini")
-   b = open(p, "rb").read()
-   open(p + ".bak", "wb").write(b)
-   open(p, "wb").write(b.replace(b'PlayerName="Adol Christin"', 'PlayerName="アドル クリスティン"'.encode("cp932")))
-   EOF
-   ```
+如果文件不是预期的样子,或者游戏已经打过补丁,命令会停止且不做任何改动。
 
 说明:
+- **撤销。** 删除改动后的文件,把 `.backup` 改回原名即可。Steam 的“验证游戏文件完整性”和游戏更新也会
+  恢复原文件;再次运行命令之前请先删除 `.backup` 文件。
+- **语音。** 仍有部分仅有英文的语音会播放。把语音音量滑块(标签已补回)调到最低即可静音。
+- 仅在 Linux 的 Proton 下测试过。
 
+### 2. Ys VI(Steam):日文版
+
+Steam 版带有日文游戏数据,以及一个英文覆盖层(`data_us.*`),其中还包含 Steam 版专有的功能(成就、存档点
+传送、新图片)。没有覆盖层游戏无法启动,所以不能简单地把它去掉。改用 `ys6-patch`,它会为需要的文件
+生成日文版本。请先关闭游戏,再提供游戏文件夹。它直接在原处修改,并把每个被替换的文件保留为 `.backup`:
+
+```sh
+GAME="$HOME/.local/share/Steam/steamapps/common/Ys VI"     # your Ys VI game folder
+python3 -I ys6fo_tool.py ys6-patch "$GAME"
+```
+
+改动的文件及原因:
+- `release/data_us.*`:把文本和图片换回日文的覆盖层(保留 Steam 版的功能)。
+- `ys6_win.exe`、`ys6_win_dx9.exe`:把内置的界面文字(菜单帮助、商店等)换成日文,并修正字体,
+  让日文能正确显示。
+
+会先检查这些是不是预期的、未被修改的 Steam 版文件,否则命令会停止且不做任何改动。
+
+还有一步:**设置主角的名字。** exe 从 `ys6_win.ini` 的 `PlayerName`(默认 `Adol Christin`)读取主角的
+名字,所以日文台词里会出现“Adol”。在游戏关闭的状态下,把它改成 `PlayerName="アドル クリスティン"`
+(两部分之间用半角空格)。文件必须是 **CP932** 字节,而不是 UTF-8,也不要使用 `アドル＝クリスティン`
+(exe 会把它改回英文名)。在 Proton 下该文件位于
+`compatdata/312540/pfx/drive_c/users/steamuser/Saved Games/FALCOM/ys6_win/ys6_win.ini`:
+
+```sh
+python3 - <<'EOF'
+import os
+p = os.path.expanduser("~/.local/share/Steam/steamapps/compatdata/312540/pfx/drive_c/users/steamuser/Saved Games/FALCOM/ys6_win/ys6_win.ini")
+b = open(p, "rb").read()
+open(p + ".bak", "wb").write(b)
+open(p, "wb").write(b.replace(b'PlayerName="Adol Christin"', 'PlayerName="アドル クリスティン"'.encode("cp932")))
+EOF
+```
+
+说明:
 - **存档。** 日文版的存档是兼容的,但 Steam 版的新功能(例如传送列表)在其中没有数据。建议重新开始
   游戏(这个游戏并不长)。
+- **撤销。** 删除改动后的文件,把 `.backup` 改回原名即可。Steam 的“验证游戏文件完整性”和游戏更新也会
+  恢复原文件;再次运行命令之前请先删除 `.backup` 文件。
 - **限制。** 部分文字仍是英文:错误提示、Steam 版专有的菜单和排行榜、本地化制作人员名单。
-  Steam 的“验证游戏文件完整性”和游戏更新会恢复原文件,届时请重新执行上述步骤。仅在 Linux 的
-  Proton 下测试过。
+  仅在 Linux 的 Proton 下测试过。
 - **来源。** 映射(`ys6_patch_map.json`)由 LLM(Claude)对比日文版和英文版数据生成,并经过人工确认。
   如果发现仍是英文或位置不对的行,请反馈。
 
+### 其他命令
+
+```sh
+python3 -I ys6fo_tool.py info     release/data.ni               # check an index
+python3 -I ys6fo_tool.py list     release/data.ni               # list the entries
+python3 -I ys6fo_tool.py extract  release/data.ni out '*.xso'   # extract (reads the sibling .na)
+python3 -I ys6fo_tool.py xso2txt  out texts.txt                 # dump XSO script text as UTF-8
+```
+
 ### 已知问题 / 未完成
 
-- 只检查并修复了ドギ的角色名,可能还有其他残留的英文。
+- 仅在 Linux(Proton)下的 Steam 版上测试过,未试过 Windows。
+- 可能还有其他残留的英文,发现请反馈。
 - 暂不支持从零重建归档,也不支持把编辑后的文本写回 `.xso`。
-- 仅在 Linux 上、针对 2026 年 12 月的 Steam 版测试过。
 
 ### 致谢与许可证
 

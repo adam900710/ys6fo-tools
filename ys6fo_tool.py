@@ -4,27 +4,20 @@
 Python port of Luigi Auriemma's ysext 0.1.3b and xsoext 0.1.1b
 (Copyright 2008,2009 Luigi Auriemma, GPLv2). This port is licensed under the
 GNU GPL, version 2 or (at your option) any later version; see LICENSE.
-Never modifies the input archives or the game directory.
 
 Usage:
+  ys6fo_tool.py ysf-patch <Felghana game folder>
+      Ys: The Oath in Felghana (Steam): make the game Japanese, in place
+  ys6fo_tool.py ys6-patch <Ys VI game folder>
+      Ys VI (Steam): make the game Japanese, in place (follows ys6_patch_map.json)
+    Both change the game folder; every replaced or moved file is kept as <name>.backup.
+    Close the game first.
+
   ys6fo_tool.py info     <file.ni>
   ys6fo_tool.py list     <file.ni>                      (.na not needed)
   ys6fo_tool.py extract  <file.ni> <outdir> [glob]      (reads sibling .na; glob vs "dir/name.ext", no .Z)
   ys6fo_tool.py xso2txt  <xso file or dir> <out.txt>
-  ys6fo_tool.py patch-cast <file.ni> <out-prefix> <CAST_ID> <name>
-      writes <out-prefix>.ni/.na with that cast record renamed (never edits in place)
-  ys6fo_tool.py option-buttons <base.ni> <overlay.ni> <out-prefix>
-      writes <out-prefix>.ni/.na with the overlay's "Voice Volume" and "BGM Type" Option-screen
-      buttons added to the Japanese base (Felghana); the overlay archive (data_us.ni/.na) is
-      only read
-  ys6fo_tool.py ys6-patch <Ys VI game folder> <output folder>
-      (Ys VI, Steam) the one step for the Japanese version: writes release/data_us.* (Japanese text
-      and art, Steam additions kept) and the patched ys6_win.exe / ys6_win_dx9.exe (Japanese UI
-      text, font fix) into <output folder>, following ys6_patch_map.json (checksums checked);
-      copy them over the game folder afterwards
-  ys6fo_tool.py replace  <file.ni> <entry> <newfile> <out-prefix>
-      writes <out-prefix>.ni/.na with one entry (e.g. menu/opbtn.dds) replaced by <newfile>;
-      the recompressed data must fit in the old slot (never edits in place)
+    These only read.
 """
 import fnmatch
 import json
@@ -126,24 +119,7 @@ def cmd_extract(ni, outdir, pattern=None):
     print(f"{ok} files extracted, {bad} failed")
 
 
-# ---- in-place entry replacement (new, not in ysext) ----
-
-def replace_entry(ni, name_glob, new_data, out_prefix):
-    """Write <out_prefix>.ni/.na = copy of <ni>/<na> with one ".Z" entry replaced.
-
-    If the new zlib blob fits in the old slot it is written there in place of the
-    old one. Otherwise it is appended to the end of the .na (like ysext's append
-    mode) and only that entry's offset/size in the index change. Either way no
-    other entry moves.
-    """
-    _, ents = read_ni(ni)
-    hits = [e for e in ents if fnmatch.fnmatch(e[4].lower(), name_glob.lower())]
-    if len(hits) != 1:
-        raise SystemExit(f"{name_glob!r} matched {len(hits)} entries, need exactly 1")
-    stats = replace_entries(ni, {hits[0][4]: new_data}, out_prefix)
-    size, new_len, new_off, where = stats[hits[0][4]]
-    print(f"replaced {hits[0][4]}: {size} -> {new_len} bytes at 0x{new_off:08x} ({where})")
-
+# ---- entry replacement and in-place patching (new, not in ysext) ----
 
 def replace_entries(ni, replacements, out_prefix):
     """Batch version of replace_entry: {entry name: new uncompressed data}.
@@ -204,59 +180,113 @@ def read_entry(ni, name_glob):
 
 
 CAST_REC, CAST_HDR, CAST_NAME_OFF, CAST_NAME_LEN = 512, 16, 16, 104
-
-
-def cmd_patch_cast(ni, out_prefix, cast_id, new_name):
-    """Set the display name of a CASTINFO.DAT record (e.g. CAST_C210 -> ドギ)."""
-    data = bytearray(read_entry(ni, "misc\\castinfo.dat.z"))
-    n = (len(data) - CAST_HDR) // CAST_REC
-    for i in range(n):
-        base = CAST_HDR + i * CAST_REC
-        if data[base:base + 32].split(b"\0")[0].decode("ascii", "replace") == cast_id:
-            enc = new_name.encode("cp932")
-            if len(enc) >= CAST_NAME_LEN:
-                raise SystemExit("name too long")
-            o = base + CAST_NAME_OFF
-            old = bytes(data[o:o + CAST_NAME_LEN]).split(b"\0")[0]
-            # touch only the bytes the old name occupied (plus its NUL if the
-            # new name is longer); leave any stale bytes after the NUL alone
-            span = max(len(old), len(enc) + 1)
-            data[o:o + span] = enc + b"\0" * (span - len(enc))
-            print(f"{cast_id}: {old.decode('cp932', 'replace')!r} -> {new_name!r}")
-            break
-    else:
-        raise SystemExit(f"{cast_id} not found")
-    replace_entry(ni, "misc\\castinfo.dat.z", bytes(data), out_prefix)
-
-
-OPBTN = "menu\\opbtn.dds.z"
 # MENU\OPBTN.DDS is uncompressed 512x512 32-bit ARGB. In the English overlay's copy,
 # rows 418-445 hold the "Voice Volume" button and rows 446-511 the four "BGM Type"
 # buttons (Oath/PC-88/X68K/Custom); the Japanese base texture has both areas blank.
 OPBTN_W, OPBTN_BYTES_PER_PX, OPBTN_FIRST_ROW = 512, 4, 418
 
 
-def cmd_option_buttons(base_ni, overlay_ni, out_prefix):
-    """Add the Option-screen buttons missing from the Japanese base (Felghana).
+def castinfo_with_name(data, cast_id, old_name, new_name):
+    """CASTINFO.DAT with the display name of one cast record changed (e.g. CAST_C210: Dogi -> ドギ)."""
+    data = bytearray(data)
+    for i in range((len(data) - CAST_HDR) // CAST_REC):
+        base = CAST_HDR + i * CAST_REC
+        if data[base:base + 32].split(b"\0")[0].decode("ascii", "replace") == cast_id:
+            o = base + CAST_NAME_OFF
+            old = bytes(data[o:o + CAST_NAME_LEN]).split(b"\0")[0]
+            if old != old_name.encode("cp932"):
+                raise SystemExit(f"{cast_id} is {old.decode('cp932', 'replace')!r}, expected {old_name!r}: already patched?")
+            enc = new_name.encode("cp932")
+            span = max(len(old), len(enc) + 1)   # touch only the old name's bytes (plus a NUL if longer)
+            data[o:o + span] = enc + b"\0" * (span - len(enc))
+            return bytes(data)
+    raise SystemExit(f"{cast_id} not found")
 
-    The button logic is in the exe; only the art lives in the English overlay's
-    MENU\\OPBTN.DDS. Copy the bottom rows (Voice Volume + BGM Type buttons) from the
-    overlay texture into the base texture. Safe to run on data that already has
-    some of these buttons.
-    """
-    a = read_entry(base_ni, OPBTN)
-    b = read_entry(overlay_ni, OPBTN)
+
+def opbtn_with_buttons(base, overlay):
+    """The Japanese OPBTN.DDS with the Voice Volume and BGM Type buttons copied in from the overlay's."""
     stride = OPBTN_W * OPBTN_BYTES_PER_PX
-    if (len(a) != len(b) or a[:4] != b"DDS " or a[:128] != b[:128]
-            or struct.unpack_from("<III", a, 12)[0:2] != (OPBTN_W, OPBTN_W)
-            or struct.unpack_from("<I", a, 88)[0] != 32
-            or len(a) != 128 + OPBTN_W * stride):
+    if (len(base) != len(overlay) or base[:4] != b"DDS " or base[:128] != overlay[:128]
+            or struct.unpack_from("<III", base, 12)[0:2] != (OPBTN_W, OPBTN_W)
+            or struct.unpack_from("<I", base, 88)[0] != 32
+            or len(base) != 128 + OPBTN_W * stride):
         raise SystemExit("OPBTN.DDS layouts differ from the expected 512x512 32-bit ARGB")
     start = 128 + OPBTN_FIRST_ROW * stride
-    if a[start:] == b[start:]:
-        raise SystemExit("the Voice Volume and BGM Type buttons are already present")
-    new = a[:start] + b[start:]
-    replace_entry(base_ni, OPBTN, new, out_prefix)
+    if base[start:] == overlay[start:]:
+        raise SystemExit("the Voice Volume and BGM Type buttons are already present: already patched?")
+    return base[:start] + overlay[start:]
+
+
+def install_with_backup(items):
+    """items: [(target, new file or None)]. Every existing target is renamed to <target>.backup and
+    the new file (already written under a temporary name) takes its place; with None the target is
+    only moved aside. Nothing is touched if a .backup already exists; if a step fails, all the
+    renames are undone."""
+    import shutil
+    for target, _ in items:
+        if os.path.exists(target + ".backup"):
+            raise SystemExit(f"{target}.backup already exists: the game looks patched already. "
+                             "Restore or delete the .backup files first to run it again.")
+    done = []
+    try:
+        for target, new in items:
+            if os.path.exists(target):
+                os.rename(target, target + ".backup")
+                done.append((target + ".backup", target))
+                if new:
+                    shutil.copymode(target + ".backup", new)
+            if new:
+                os.rename(new, target)
+                done.append((target, new))
+    except BaseException:
+        for current, original in reversed(done):
+            os.rename(current, original)
+        raise
+
+
+def _check_not_patched(paths):
+    for target in paths:
+        if os.path.exists(target + ".backup"):
+            raise SystemExit(f"{target}.backup already exists: the game looks patched already. "
+                             "Restore or delete the .backup files first to run it again.")
+
+
+def _remove(*paths):
+    for p in paths:
+        if os.path.exists(p):
+            os.remove(p)
+
+
+def cmd_ysf_patch(game_dir):
+    """Ys: The Oath in Felghana (Steam): make the game Japanese, in place.
+
+      - release/data_us.* (the English overlay) is moved aside, so the game runs on the Japanese data;
+      - release/data.ni and data.na get Dogi's name label fixed (the Japanese data has it in English)
+        and the Option-screen buttons that only exist in the overlay's artwork (BGM type, voice volume).
+    Every file that is replaced or moved aside is kept as <name>.backup. The new files are built
+    first and swapped in with renames, so a failure leaves the game folder as it was."""
+    rel = game_dir.rstrip("/") + "/release/"
+    need = ("data.ni", "data.na", "data_us.ni", "data_us.na")
+    _check_not_patched([rel + f for f in need + ("data_us.nu",)])
+    for f in need:
+        if not os.path.exists(rel + f):
+            hint = " (already patched?)" if os.path.exists(rel + f + ".backup") else ""
+            raise SystemExit(f"{rel + f} not found{hint}: is that the Felghana game folder?")
+    names = {e[4].lower(): e[4] for e in read_ni(rel + "data.ni")[1]}
+    cast, opbtn = "misc\\castinfo.dat.z", "menu\\opbtn.dds.z"
+    if cast not in names or opbtn not in names:
+        raise SystemExit("data.ni does not look like the Felghana data")
+    new_cast = castinfo_with_name(read_entry(rel + "data.ni", cast), "CAST_C210", "Dogi", "ドギ")
+    new_opbtn = opbtn_with_buttons(read_entry(rel + "data.ni", opbtn), read_entry(rel + "data_us.ni", opbtn))
+    tmp = rel + "data_ysf_tmp"
+    try:
+        replace_entries(rel + "data.ni", {names[cast]: new_cast, names[opbtn]: new_opbtn}, tmp)
+        install_with_backup([(rel + "data.ni", tmp + ".ni"), (rel + "data.na", tmp + ".na")]
+                            + [(rel + "data_us." + x, None) for x in ("ni", "na", "nu")])
+    finally:
+        _remove(tmp + ".ni", tmp + ".na")
+    print("Ys: The Oath in Felghana is patched. Changed or moved aside (originals kept as .backup):")
+    print("  release/data.ni  release/data.na  release/data_us.ni  release/data_us.na  release/data_us.nu")
 
 
 # ---- XSO raw parse/build (strings kept as raw bytes, never re-encoded) ----
@@ -461,43 +491,43 @@ def ys6_patch_exe(steam_exe, out_exe, m):
           f"{len(entry['patches'])} byte patch(es) -> {out_exe}")
 
 
-def cmd_ys6_patch(game_dir, out_dir, map_path=YS6_MAP):
-    """Ys VI (Steam): one step for the Japanese version. Writes the changed files into out_dir.
+def cmd_ys6_patch(game_dir, map_path=YS6_MAP):
+    """Ys VI (Steam): make the game Japanese, in place.
 
-    out_dir gets a copy of what has to change, laid out like the game folder:
-      release/data_us.ni, .na, .nu   the overlay with Japanese text and art (the Steam additions kept)
+      release/data_us.*              the overlay with Japanese text and art (the Steam additions kept)
       ys6_win.exe, ys6_win_dx9.exe   Japanese built-in UI text and the font fix
-    Copy them over the game folder (back up the originals first). Both exes are patched, then
-    data_us.*. Everything is checked against the SHA-256 values in ys6_patch_map.json before
-    anything is written, and game_dir itself is only read. out_dir must not exist or be empty."""
+    Every replaced file is kept as <name>.backup. Everything is checked against the SHA-256 values in
+    ys6_patch_map.json first; the new files are built under temporary names and swapped in with
+    renames, so a failure leaves the game folder as it was."""
     import hashlib
-    import shutil
     with open(map_path, encoding="utf-8") as f:
         m = json.load(f)
     if m.get("format") != 4:
         raise SystemExit("unsupported map format")
     gd = game_dir.rstrip("/") + "/"
     exes = ("ys6_win.exe", "ys6_win_dx9.exe")
+    _check_not_patched([gd + n for n in exes] + [gd + "release/data_us." + x for x in ("ni", "na", "nu")])
     for name in exes:
         if not os.path.exists(gd + name):
-            raise SystemExit(f"{name} not found in {game_dir}: is that the Ys VI game folder?")
+            hint = " (already patched?)" if os.path.exists(gd + name + ".backup") else ""
+            raise SystemExit(f"{name} not found in {game_dir}{hint}: is that the Ys VI game folder?")
         with open(gd + name, "rb") as f:
             if hashlib.sha256(f.read()).hexdigest() not in m["exe"]["steam"]:
                 raise SystemExit(f"{name} is not an unmodified Steam exe the map was made for")
-    if os.path.isdir(out_dir) and os.listdir(out_dir):
-        raise SystemExit(f"{out_dir} is not empty")
-    created = not os.path.exists(out_dir)
+    tmp_data = gd + "release/data_us.tmp"
+    tmp_exes = [gd + name + ".tmp" for name in exes]
+    temps = [tmp_data + "." + x for x in ("ni", "na", "nu")] + tmp_exes
+    _remove(*temps)
     try:
-        os.makedirs(out_dir + "/release", exist_ok=True)
-        ys6_patch_data(gd + "release", out_dir + "/release/data_us", m["data"])
-        for name in exes:
-            ys6_patch_exe(gd + name, out_dir + "/" + name, m["exe"])
-    except BaseException:
-        if created:
-            shutil.rmtree(out_dir, ignore_errors=True)
-        raise
-    print(f"\nDone. Back up the originals, then copy the contents of {out_dir} over {game_dir}:")
-    print("  release/data_us.ni  release/data_us.na  release/data_us.nu  ys6_win.exe  ys6_win_dx9.exe")
+        ys6_patch_data(gd + "release", tmp_data, m["data"])
+        for name, tmp in zip(exes, tmp_exes):
+            ys6_patch_exe(gd + name, tmp, m["exe"])
+        install_with_backup([(gd + name, tmp) for name, tmp in zip(exes, tmp_exes)]
+                            + [(gd + "release/data_us." + x, tmp_data + "." + x) for x in ("ni", "na", "nu")])
+    finally:
+        _remove(*temps)
+    print("Ys VI is patched. Changed (originals kept as .backup):")
+    print("  ys6_win.exe  ys6_win_dx9.exe  release/data_us.ni  release/data_us.na  release/data_us.nu")
 
 
 # ---- XSO (port of xsoext 'e' operation) ----
@@ -553,16 +583,10 @@ def main(argv):
         cmd_list(a[0])
     elif op == "extract" and len(a) >= 2:
         cmd_extract(a[0], a[1], a[2] if len(a) > 2 else None)
-    elif op == "patch-cast" and len(a) == 4:
-        cmd_patch_cast(*a)
-    elif op == "ys6-patch" and len(a) == 2:
-        cmd_ys6_patch(*a)
-    elif op == "option-buttons" and len(a) == 3:
-        cmd_option_buttons(*a)
-    elif op == "replace" and len(a) == 4:
-        ni, entry, newfile, prefix = a
-        with open(newfile, "rb") as f:
-            replace_entry(ni, entry.replace("/", "\\") + ".z", f.read(), prefix)
+    elif op == "ysf-patch" and len(a) == 1:
+        cmd_ysf_patch(a[0])
+    elif op == "ys6-patch" and len(a) == 1:
+        cmd_ys6_patch(a[0])
     elif op == "xso2txt" and len(a) == 2:
         cmd_xso2txt(a[0], a[1])
     else:
