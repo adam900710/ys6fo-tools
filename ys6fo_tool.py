@@ -17,10 +17,11 @@ Usage:
       writes <out-prefix>.ni/.na with the overlay's "Voice Volume" and "BGM Type" Option-screen
       buttons added to the Japanese base (Felghana); the overlay archive (data_us.ni/.na) is
       only read
-  ys6fo_tool.py ys6-japanize <Ys VI release-dir> <out-prefix>
-      (Ys VI, Steam) writes <out-prefix>.ni/.na/.nu: the overlay data_us.* with the Japanese text
-      and art put back, following the static map ys6_japanize_map.json (refuses to run if the
-      files' checksums differ from the ones the map was made for)
+  ys6fo_tool.py ys6-patch <Ys VI game folder> <output folder>
+      (Ys VI, Steam) the one step for the Japanese version: writes release/data_us.* (Japanese text
+      and art, Steam additions kept) and the patched ys6_win.exe / ys6_win_dx9.exe (Japanese UI
+      text, font fix) into <output folder>, following ys6_patch_map.json (checksums checked);
+      copy them over the game folder afterwards
   ys6fo_tool.py replace  <file.ni> <entry> <newfile> <out-prefix>
       writes <out-prefix>.ni/.na with one entry (e.g. menu/opbtn.dds) replaced by <newfile>;
       the recompressed data must fit in the old slot (never edits in place)
@@ -287,7 +288,7 @@ def xso_build(hdr, code, strings):
 
 # ---- Ys VI (Steam): Japanese text for the English overlay, from a static map ----
 
-YS6_MAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ys6_japanize_map.json")
+YS6_MAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ys6_patch_map.json")
 
 
 def build_merged_script(rec, po, pb, jp_name):
@@ -311,7 +312,7 @@ def build_merged_script(rec, po, pb, jp_name):
     return code, strs
 
 
-def cmd_ys6_japanize(release_dir, out_prefix, map_path=YS6_MAP):
+def ys6_patch_data(release_dir, out_prefix, m):
     """Write <out_prefix>.ni/.na/.nu: the Steam overlay data_us.* showing Japanese text and art.
 
     Follows the static map made for one specific Steam overlay: entries that are only
@@ -321,10 +322,6 @@ def cmd_ys6_japanize(release_dir, out_prefix, map_path=YS6_MAP):
     release_dir is only read."""
     import hashlib
     import shutil
-    with open(map_path, encoding="utf-8") as f:
-        m = json.load(f)
-    if m.get("format") != 1:
-        raise SystemExit("unsupported map format")
     rd = release_dir.rstrip("/") + "/"
     bad = []
     for fn, want in m["files"].items():
@@ -389,6 +386,120 @@ def cmd_ys6_japanize(release_dir, out_prefix, map_path=YS6_MAP):
           f"{len(ordered)} entries rewritten ({grown} appended, {len(ordered) - grown} in place)")
 
 
+# ---- Ys VI (Steam): Japanese UI text and font fix for the exe, from a static map ----
+
+def ys6_patch_exe(steam_exe, out_exe, m):
+    """Write a patched copy of a Steam Ys VI exe: Japanese UI text and the font fix.
+
+    The Steam exe has only English for its built-in UI text (menu help lines, shop prompts, ...);
+    the map holds the original Japanese text for each string (no DLsite exe needed).
+      - the Japanese strings are put into a new read-only section (".jpstr", appended to the file
+        and added to the PE headers) and every pointer to the English string is redirected to
+        them; the original English strings are not touched;
+      - a 2-byte change makes the exe always use MS PGothic with the Shift-JIS charset, so
+        release/im04.dt and im04.fot no longer have to be moved away.
+    The Steam exe is checked against the SHA-256 the map was made for; the output file must not
+    exist yet. The input is only read."""
+    import hashlib
+    sha = lambda b: hashlib.sha256(b).hexdigest()
+    with open(steam_exe, "rb") as f:
+        data = bytearray(f.read())
+    entry = m["steam"].get(sha(bytes(data)))
+    if entry is None:
+        raise SystemExit("this Steam exe is not one the map was made for (ys6_win.exe or ys6_win_dx9.exe, unmodified)")
+    if os.path.exists(out_exe):
+        raise SystemExit(f"{out_exe} already exists; not overwriting")
+
+    def check_english(off, crc):
+        if zlib.crc32(bytes(data[off:data.index(b"\0", off)])) != crc:
+            raise SystemExit(f"unexpected bytes at {off:#x}")
+
+    for off, old, new, note in entry["patches"]:                 # 1. byte patches
+        old, new = bytes.fromhex(old), bytes.fromhex(new)
+        if bytes(data[off:off + len(old)]) != old:
+            raise SystemExit(f"unexpected bytes at {off:#x}")
+        data[off:off + len(new)] = new
+    if entry["relocate"]:                                        # 2. the Japanese strings go into a new section
+        pe = struct.unpack_from("<I", data, 0x3C)[0]
+        nsec = struct.unpack_from("<H", data, pe + 6)[0]
+        opt = pe + 24
+        sec_table = opt + struct.unpack_from("<H", data, pe + 20)[0]
+        image_base = struct.unpack_from("<I", data, opt + 28)[0]
+        sec_align, file_align = struct.unpack_from("<II", data, opt + 32)
+        headers_size = struct.unpack_from("<I", data, opt + 60)[0]
+        hdr_end = sec_table + 40 * nsec
+        if hdr_end + 40 > headers_size or any(data[hdr_end:hdr_end + 40]):
+            raise SystemExit("no room for another section header")
+        up = lambda x, a: (x + a - 1) // a * a
+        end_va = end_raw = 0
+        for k in range(nsec):
+            vsize, va, rsize, roff = struct.unpack_from("<IIII", data, sec_table + 40 * k + 8)
+            end_va, end_raw = max(end_va, va + (vsize or rsize)), max(end_raw, roff + rsize)
+        new_va = up(end_va, sec_align)
+        if end_raw != len(data) or len(data) % file_align:
+            raise SystemExit("unexpected data after the last section")
+        blob = bytearray()
+        for en_off, en_va, en_crc, jp_text, ptrs in entry["relocate"]:
+            check_english(en_off, en_crc)
+            new_ptr = image_base + new_va + len(blob)
+            text = jp_text.encode("cp932") + b"\0"
+            blob += text + b"\0" * (-len(text) % 4)
+            for q in ptrs:
+                if struct.unpack_from("<I", data, q)[0] != en_va:
+                    raise SystemExit(f"unexpected pointer at {q:#x}")
+                struct.pack_into("<I", data, q, new_ptr)
+        raw_size = up(len(blob), file_align)
+        struct.pack_into("<8sIIIIIIHHI", data, hdr_end, b".jpstr", len(blob), new_va, raw_size,
+                         len(data), 0, 0, 0, 0, 0x40000040)     # initialized data, readable
+        struct.pack_into("<H", data, pe + 6, nsec + 1)
+        struct.pack_into("<I", data, opt + 56, up(new_va + len(blob), sec_align))      # SizeOfImage
+        struct.pack_into("<I", data, opt + 8, struct.unpack_from("<I", data, opt + 8)[0] + raw_size)
+        data += blob + b"\0" * (raw_size - len(blob))
+    with open(out_exe, "wb") as f:
+        f.write(data)
+    print(f"{entry['name']}: {len(entry['relocate'])} Japanese strings in a new section, "
+          f"{len(entry['patches'])} byte patch(es) -> {out_exe}")
+
+
+def cmd_ys6_patch(game_dir, out_dir, map_path=YS6_MAP):
+    """Ys VI (Steam): one step for the Japanese version. Writes the changed files into out_dir.
+
+    out_dir gets a copy of what has to change, laid out like the game folder:
+      release/data_us.ni, .na, .nu   the overlay with Japanese text and art (the Steam additions kept)
+      ys6_win.exe, ys6_win_dx9.exe   Japanese built-in UI text and the font fix
+    Copy them over the game folder (back up the originals first). Both exes are patched, then
+    data_us.*. Everything is checked against the SHA-256 values in ys6_patch_map.json before
+    anything is written, and game_dir itself is only read. out_dir must not exist or be empty."""
+    import hashlib
+    import shutil
+    with open(map_path, encoding="utf-8") as f:
+        m = json.load(f)
+    if m.get("format") != 4:
+        raise SystemExit("unsupported map format")
+    gd = game_dir.rstrip("/") + "/"
+    exes = ("ys6_win.exe", "ys6_win_dx9.exe")
+    for name in exes:
+        if not os.path.exists(gd + name):
+            raise SystemExit(f"{name} not found in {game_dir}: is that the Ys VI game folder?")
+        with open(gd + name, "rb") as f:
+            if hashlib.sha256(f.read()).hexdigest() not in m["exe"]["steam"]:
+                raise SystemExit(f"{name} is not an unmodified Steam exe the map was made for")
+    if os.path.isdir(out_dir) and os.listdir(out_dir):
+        raise SystemExit(f"{out_dir} is not empty")
+    created = not os.path.exists(out_dir)
+    try:
+        os.makedirs(out_dir + "/release", exist_ok=True)
+        ys6_patch_data(gd + "release", out_dir + "/release/data_us", m["data"])
+        for name in exes:
+            ys6_patch_exe(gd + name, out_dir + "/" + name, m["exe"])
+    except BaseException:
+        if created:
+            shutil.rmtree(out_dir, ignore_errors=True)
+        raise
+    print(f"\nDone. Back up the originals, then copy the contents of {out_dir} over {game_dir}:")
+    print("  release/data_us.ni  release/data_us.na  release/data_us.nu  ys6_win.exe  ys6_win_dx9.exe")
+
+
 # ---- XSO (port of xsoext 'e' operation) ----
 
 def xso_to_text(path, display):
@@ -444,8 +555,8 @@ def main(argv):
         cmd_extract(a[0], a[1], a[2] if len(a) > 2 else None)
     elif op == "patch-cast" and len(a) == 4:
         cmd_patch_cast(*a)
-    elif op == "ys6-japanize" and len(a) == 2:
-        cmd_ys6_japanize(*a)
+    elif op == "ys6-patch" and len(a) == 2:
+        cmd_ys6_patch(*a)
     elif op == "option-buttons" and len(a) == 3:
         cmd_option_buttons(*a)
     elif op == "replace" and len(a) == 4:

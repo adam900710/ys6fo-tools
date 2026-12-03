@@ -122,42 +122,42 @@ Notes:
 - The command only adds what is missing, so it also works on data that already has the BGM Type
   buttons. It refuses to run if both are already present.
 
-### 5. Ys VI (Steam): Japanese text
+### 5. Ys VI (Steam): Japanese version
 
-The Steam release of *Ys VI: The Ark of Napishtim* ships the Japanese game data (`data.*`, identical
-to the DLsite release) plus an English overlay, `data_us.*`. The overlay holds the English text and
-art **and** the Steam additions (achievements, the save-point warp, boss hooks, new images). Unlike
-Felghana, the game does not start without `data_us.*`, so the trick from section 1 does not work.
-Instead, `ys6-japanize` writes a new `data_us.*` that keeps the Steam additions but shows the
-Japanese text and art again.
+The Steam release ships the Japanese game data plus an English overlay (`data_us.*`) that also carries
+the Steam-only features (achievements, save-point warp, new images). The game does not start without
+the overlay, so the trick from section 1 does not work. Instead, `ys6-patch` builds Japanese versions
+of the files that need it. You only give it the game folder.
 
-```sh
-mkdir patched3
-python3 -I ys6fo_tool.py ys6-japanize  release  patched3/data_us
+1. **Patch and install.** The game folder is only read; the changed files are written to a new folder,
+   which you then copy over the game:
 
-# back up, then copy the three new files over the originals
-cp release/data_us.ni release/data_us.ni.orig
-cp release/data_us.na release/data_us.na.orig
-cp release/data_us.nu release/data_us.nu.orig
-cp patched3/data_us.ni patched3/data_us.na patched3/data_us.nu release/
-```
+   ```sh
+   GAME="$HOME/.local/share/Steam/steamapps/common/Ys VI"     # your Ys VI game folder
 
-The output prefix must be named `data_us`. The command never modifies the game folder.
+   python3 -I ys6fo_tool.py ys6-patch  "$GAME"  patched       # `patched` must not exist yet
 
-Two more things are needed for the Japanese text to display correctly (tested with Proton on Linux;
-I have not tried Windows):
+   # back up the files that change, then copy the patched ones over them
+   for f in ys6_win.exe ys6_win_dx9.exe release/data_us.ni release/data_us.na release/data_us.nu; do
+     cp -p "$GAME/$f" "$GAME/$f.orig"
+   done
+   cp -r patched/. "$GAME"/
+   ```
 
-1. **Move the Latin font away.** If `release/im04.dt` and `release/im04.fot` are present, the exe draws
-   its text with its own Latin font ("Felghana") and reads the Japanese bytes one at a time as Latin
-   characters, which shows up as garbage like `Ç¤µ½Ì`. Move both files out of `release/` (for example
-   into a backup folder). The exe then falls back to MS PGothic with the Shift-JIS character set and
-   the Japanese text displays. Steam's "Verify integrity of game files" brings the two files back.
-2. **Set the hero's name.** The scripts write the hero's name as placeholders (`\x1` for the first
-   name, `\x3` for the family name), and the exe fills them from `PlayerName` in `ys6_win.ini`, which
-   holds `Adol Christin`, so the Japanese lines would say "Adol". With the game closed, change that
-   line in the `[game]` section to `PlayerName="アドル クリスティン"`, with an ASCII space between the
-   two parts. The file must contain **CP932** bytes, not UTF-8. Do not use `アドル＝クリスティン`: the exe
-   turns it back into `Adol Christin`. Under Proton the file is at
+   What changes, and why:
+   - `release/data_us.*`: the overlay with its text and art switched back to Japanese, keeping the Steam
+     features.
+   - `ys6_win.exe`, `ys6_win_dx9.exe`: built-in UI text (menu help, shop, ...) switched to Japanese, plus
+     a font fix so Japanese text displays correctly. You no longer need to move `im04.dt` / `im04.fot`.
+
+   Everything is checked against the expected unmodified Steam files first; otherwise the command stops
+   and writes nothing.
+
+2. **Set the hero's name.** The exe fills in the hero's name from `PlayerName` in `ys6_win.ini`
+   (default `Adol Christin`), so Japanese lines would say "Adol". With the game closed, set it to
+   `PlayerName="アドル クリスティン"`, with an ASCII space between the parts. The file must contain
+   **CP932** bytes, not UTF-8, and don't use `アドル＝クリスティン` (the exe turns it back into the English
+   name). Under Proton the file is at
    `compatdata/312540/pfx/drive_c/users/steamuser/Saved Games/FALCOM/ys6_win/ys6_win.ini`:
 
    ```sh
@@ -170,18 +170,15 @@ I have not tried Windows):
    EOF
    ```
 
-- **Static mapping.** The work is done by `ys6_japanize_map.json`, made for one specific Steam build
-  (the last Ys VI update on Steam is from April 2018). Entries that are only translation are replaced
-  by the Japanese ones; for the 122 scripts that carry Steam additions, the overlay's code is kept and
-  every text reference is re-pointed to its Japanese line.
-- **Checksums.** The command refuses to run unless the SHA-256 of the three base indexes and the three
-  overlay files match the ones the map was made for. It also checks the CRC32 of every entry it uses.
-- **Provenance.** The map was generated by an LLM (Claude) comparing the Japanese and English scripts,
-  with human review. It holds only entry names, code positions, string indices and checksums, no game
-  text. It has not been proven correct for every line, so please report any English or misplaced line.
-- **Limits.** The exe still runs in English mode while `data_us.*` exists, so a few messages built
-  into the exe stay English (for example the file-error messages). The localization credits images
-  are kept as they are.
+Notes:
+
+- **Saves.** Saves from the Japanese version are compatible, but the newer Steam features (such as the
+  teleport list) have no data in them. Replaying the game is recommended; it is not a long game.
+- **Limits.** A few messages stay English: error messages, Steam-only menus and leaderboards, the
+  localization credits. Steam's "Verify integrity" and game updates restore the original files; just run
+  the steps again. Tested with Proton on Linux only.
+- **Provenance.** The mapping (`ys6_patch_map.json`) was generated by an LLM (Claude) comparing the
+  Japanese and English data, with human review. Please report any English or misplaced line.
 
 ### Format notes
 
@@ -318,42 +315,41 @@ cp patched2/data.ni patched2/data.na release/
 - このコマンドは足りない分だけを追加するので、BGM Type ボタンが入っているデータにも使えます。
   両方がすでに入っている場合は実行を拒否します。
 
-### 5. Ys VI(Steam):日本語テキスト
+### 5. Ys VI(Steam):日本語版
 
-Steam 版『イース VI ナピシュテムの匣』には、日本語のゲームデータ(`data.*`。DLsite 版と同一)と、
-英語オーバーレイ `data_us.*` が入っています。オーバーレイには英語のテキストと画像に加えて、
-Steam 版での追加要素(実績、セーブポイントへのワープ、ボス処理、新規画像)が含まれます。
-フェルガナと違い、`data_us.*` が無いとゲームが起動しないため、手順 1 の方法は使えません。
-代わりに `ys6-japanize` が、Steam 版の追加要素はそのままに、日本語のテキストと画像に戻した
-新しい `data_us.*` を作ります。
+Steam 版には、日本語のゲームデータと、Steam 版限定の機能(実績、セーブポイントへのワープ、新規画像)も
+含む英語オーバーレイ(`data_us.*`)が入っています。オーバーレイが無いとゲームが起動しないため、
+手順 1 の方法は使えません。代わりに `ys6-patch` が、必要なファイルを日本語化したものを作ります。
+指定するのはゲームのフォルダだけです。
 
-```sh
-mkdir patched3
-python3 -I ys6fo_tool.py ys6-japanize  release  patched3/data_us
+1. **パッチを作って入れる。** ゲームのフォルダは読み取るだけで、変更後のファイルは新しいフォルダに
+   書き出されます。それをゲームのフォルダへコピーします:
 
-# バックアップしてから、新しい 3 ファイルを上書き
-cp release/data_us.ni release/data_us.ni.orig
-cp release/data_us.na release/data_us.na.orig
-cp release/data_us.nu release/data_us.nu.orig
-cp patched3/data_us.ni patched3/data_us.na patched3/data_us.nu release/
-```
+   ```sh
+   GAME="$HOME/.local/share/Steam/steamapps/common/Ys VI"     # your Ys VI game folder
 
-出力プレフィックスは `data_us` にしてください。このコマンドはゲームのフォルダを変更しません。
+   python3 -I ys6fo_tool.py ys6-patch  "$GAME"  patched       # `patched` must not exist yet
 
-日本語テキストを正しく表示するには、さらに次の 2 つが必要です(Linux の Proton で確認。Windows は未確認):
+   # back up the files that change, then copy the patched ones over them
+   for f in ys6_win.exe ys6_win_dx9.exe release/data_us.ni release/data_us.na release/data_us.nu; do
+     cp -p "$GAME/$f" "$GAME/$f.orig"
+   done
+   cp -r patched/. "$GAME"/
+   ```
 
-1. **ラテン文字フォントを退避する。** `release/im04.dt` と `release/im04.fot` があると、exe は独自の
-   ラテン文字フォント(「Felghana」)でテキストを描画し、日本語のバイト列を 1 バイトずつラテン文字として
-   読むため、`Ç¤µ½Ì` のような文字化けになります。この 2 ファイルを `release/` の外(バックアップ用
-   フォルダなど)へ移動してください。すると exe は MS PGothic(Shift-JIS 文字セット)にフォールバックし、
-   日本語が表示されます。
-   Steam の「ゲームファイルの整合性を確認」で 2 ファイルは元に戻ります。
-2. **主人公の名前を設定する。** スクリプトでは主人公の名前がプレースホルダ(名は `\x1`、姓は `\x3`)で
-   書かれており、exe が `ys6_win.ini` の `PlayerName` から埋めます。初期値は `Adol Christin` なので、
-   日本語の台詞が「Adol」になってしまいます。ゲームを終了した状態で、`[game]` セクションのその行を
+   変更されるファイルとその理由:
+   - `release/data_us.*`: テキストと画像を日本語に戻したオーバーレイ(Steam 版の機能は残ります)。
+   - `ys6_win.exe`、`ys6_win_dx9.exe`: 内蔵の UI 文字(メニューのヘルプ、ショップなど)を日本語にし、
+     日本語が正しく表示されるようフォントも修正します。`im04.dt` / `im04.fot` を移動する必要はもう
+     ありません。
+
+   事前に、想定どおり未変更の Steam 版ファイルかどうかを確認し、違う場合は何も書かずに停止します。
+
+2. **主人公の名前を設定する。** exe は主人公の名前を `ys6_win.ini` の `PlayerName`(初期値
+   `Adol Christin`)から埋めるため、日本語の台詞が「Adol」になってしまいます。ゲームを終了した状態で
    `PlayerName="アドル クリスティン"`(2 つの部分の間は半角スペース)に変更してください。ファイルは
-   UTF-8 ではなく **CP932** のバイト列である必要があります。`アドル＝クリスティン` は使わないでください
-   (exe が `Adol Christin` に戻してしまいます)。Proton では次の場所にあります:
+   UTF-8 ではなく **CP932** のバイト列である必要があり、`アドル＝クリスティン` は使わないでください
+   (exe が英語名に戻してしまいます)。Proton では次の場所にあります:
    `compatdata/312540/pfx/drive_c/users/steamuser/Saved Games/FALCOM/ys6_win/ys6_win.ini`
 
    ```sh
@@ -366,18 +362,15 @@ cp patched3/data_us.ni patched3/data_us.na patched3/data_us.nu release/
    EOF
    ```
 
-- **静的マッピング。** 処理は `ys6_japanize_map.json` が行います。特定の Steam ビルド向けに作られています
-  (Ys VI の Steam 最終アップデートは 2018 年 4 月)。翻訳だけの違いのエントリは日本語版に置き換え、
-  Steam の追加要素を含む 122 本のスクリプトは、オーバーレイのコードを残したまま、すべての
-  テキスト参照を対応する日本語の行へ付け替えます。
-- **チェックサム。** 元データの 3 つのインデックスとオーバーレイの 3 ファイルの SHA-256 が、マッピング作成時の
-  ものと一致しない場合、コマンドは実行を拒否します。使用する各エントリの CRC32 も確認します。
-- **出自。** マッピングは LLM(Claude)が日本語版と英語版のスクリプトを比較して生成し、人間が確認しました。
-  エントリ名、コード上の位置、文字列の番号、チェックサムだけで、ゲームのテキストは含みません。
-  すべての行の正しさが証明されているわけではないので、英語のまま残る行や位置のずれた行があれば
-  報告してください。
-- **制限。** `data_us.*` がある間、exe は英語モードのままなので、exe 内蔵のメッセージの一部
-  (ファイルエラーの表示など)は英語のままです。ローカライズ担当のクレジット画像もそのまま残しています。
+補足:
+
+- **セーブ。** 日本語版のセーブは互換性がありますが、Steam 版の新機能(ワープの一覧など)のデータは
+  含まれていません。最初からやり直すことをおすすめします(長いゲームではありません)。
+- **制限。** エラーメッセージ、Steam 版限定のメニューやリーダーボード、ローカライズ担当の
+  クレジットなど、一部は英語のままです。Steam の「ゲームファイルの整合性を確認」やアップデートで
+  元のファイルに戻るので、その場合は手順をもう一度行ってください。確認したのは Linux の Proton のみです。
+- **出自。** マッピング(`ys6_patch_map.json`)は LLM(Claude)が日本語版と英語版のデータを比較して
+  生成し、人間が確認しました。英語のまま残る行や位置のずれた行があれば報告してください。
 
 ### 既知の問題・未対応
 
@@ -495,38 +488,37 @@ cp patched2/data.ni patched2/data.na release/
 - 该命令只会补上缺少的部分,所以也可以用在已经有 BGM Type 按钮的数据上。如果两者都已存在,
   命令会拒绝执行。
 
-### 5. Ys VI(Steam):日文文本
+### 5. Ys VI(Steam):日文版
 
-《伊苏 VI 纳比斯汀的方舟》Steam 版带有日文游戏数据(`data.*`,与 DLsite 版相同)和一个英文覆盖层
-`data_us.*`。覆盖层里除了英文文本和图片,还有 Steam 版新增的内容(成就、存档点传送、Boss 相关处理、
-新图片)。与菲尔盖纳不同,没有 `data_us.*` 游戏无法启动,所以第 1 节的方法在这里行不通。
-`ys6-japanize` 会生成一份新的 `data_us.*`:保留 Steam 版的新增内容,但文本和图片恢复为日文。
+Steam 版带有日文游戏数据,以及一个英文覆盖层(`data_us.*`),其中还包含 Steam 版专有的功能(成就、存档点
+传送、新图片)。没有覆盖层游戏无法启动,所以第 1 节的方法行不通。改用 `ys6-patch`,它会为需要的文件
+生成日文版本。你只需要提供游戏文件夹。
 
-```sh
-mkdir patched3
-python3 -I ys6fo_tool.py ys6-japanize  release  patched3/data_us
+1. **生成并安装补丁。** 游戏文件夹只会被读取,改动后的文件写到一个新文件夹里,再由你复制到游戏中:
 
-# 先备份,再用新的三个文件覆盖原文件
-cp release/data_us.ni release/data_us.ni.orig
-cp release/data_us.na release/data_us.na.orig
-cp release/data_us.nu release/data_us.nu.orig
-cp patched3/data_us.ni patched3/data_us.na patched3/data_us.nu release/
-```
+   ```sh
+   GAME="$HOME/.local/share/Steam/steamapps/common/Ys VI"     # your Ys VI game folder
 
-输出前缀必须叫 `data_us`。该命令不会修改游戏文件夹。
+   python3 -I ys6fo_tool.py ys6-patch  "$GAME"  patched       # `patched` must not exist yet
 
-要让日文文本正确显示,还需要做两件事(在 Linux 的 Proton 下测试过,未试过 Windows):
+   # back up the files that change, then copy the patched ones over them
+   for f in ys6_win.exe ys6_win_dx9.exe release/data_us.ni release/data_us.na release/data_us.nu; do
+     cp -p "$GAME/$f" "$GAME/$f.orig"
+   done
+   cp -r patched/. "$GAME"/
+   ```
 
-1. **移走拉丁字体。** 如果 `release/im04.dt` 和 `release/im04.fot` 存在,exe 会用自带的拉丁字体
-   ("Felghana")绘制文字,并把日文字节逐个当作拉丁字符读取,显示为 `Ç¤µ½Ì` 之类的乱码。
-   请把这两个文件移出 `release/`(例如放进备份文件夹)。这样 exe 会退回到 MS PGothic(Shift-JIS
-   字符集),日文就能正常显示。
-   Steam 的“验证游戏文件完整性”会把这两个文件恢复回来。
-2. **设置主角的名字。** 脚本里主角的名字写成占位符(名用 `\x1`,姓用 `\x3`),exe 从 `ys6_win.ini`
-   的 `PlayerName` 读取并填入,默认值是 `Adol Christin`,所以日文台词里会出现“Adol”。
-   在游戏关闭的状态下,把 `[game]` 段里的这一行改成 `PlayerName="アドル クリスティン"`(两部分之间用
-   半角空格)。文件必须是 **CP932** 字节,而不是 UTF-8。不要使用 `アドル＝クリスティン`:exe 会把它
-   改回 `Adol Christin`。在 Proton 下该文件位于
+   改动的文件及原因:
+   - `release/data_us.*`:把文本和图片换回日文的覆盖层(保留 Steam 版的功能)。
+   - `ys6_win.exe`、`ys6_win_dx9.exe`:把内置的界面文字(菜单帮助、商店等)换成日文,并修正字体,
+     让日文能正确显示。不再需要移走 `im04.dt` / `im04.fot`。
+
+   写入之前会先检查这些是不是预期的、未被修改的 Steam 版文件,否则命令会停止且不写入任何内容。
+
+2. **设置主角的名字。** exe 从 `ys6_win.ini` 的 `PlayerName`(默认 `Adol Christin`)读取主角的名字,
+   所以日文台词里会出现“Adol”。在游戏关闭的状态下,把它改成 `PlayerName="アドル クリスティン"`
+   (两部分之间用半角空格)。文件必须是 **CP932** 字节,而不是 UTF-8,也不要使用 `アドル＝クリスティン`
+   (exe 会把它改回英文名)。在 Proton 下该文件位于
    `compatdata/312540/pfx/drive_c/users/steamuser/Saved Games/FALCOM/ys6_win/ys6_win.ini`:
 
    ```sh
@@ -539,16 +531,15 @@ cp patched3/data_us.ni patched3/data_us.na patched3/data_us.nu release/
    EOF
    ```
 
-- **静态映射。** 实际工作由 `ys6_japanize_map.json` 完成,它是为某一个特定的 Steam 版本制作的
-  (Ys VI 在 Steam 上的最后一次更新是 2018 年 4 月)。只是翻译差异的条目直接换成日文版;
-  对于带有 Steam 新增内容的 122 个脚本,保留覆盖层的代码,并把每一处文本引用改为指向对应的日文行。
-- **校验和。** 只有当三个基础索引和三个覆盖层文件的 SHA-256 与制作映射时的一致,命令才会运行,
-  否则拒绝执行。它还会检查所用每个条目的 CRC32。
-- **来源。** 该映射由 LLM(Claude)对比日文版和英文版脚本生成,并经过人工确认。其中只有条目名、
-  代码位置、字符串编号和校验和,不含游戏文本。它没有被证明对每一行都正确,
+说明:
+
+- **存档。** 日文版的存档是兼容的,但 Steam 版的新功能(例如传送列表)在其中没有数据。建议重新开始
+  游戏(这个游戏并不长)。
+- **限制。** 部分文字仍是英文:错误提示、Steam 版专有的菜单和排行榜、本地化制作人员名单。
+  Steam 的“验证游戏文件完整性”和游戏更新会恢复原文件,届时请重新执行上述步骤。仅在 Linux 的
+  Proton 下测试过。
+- **来源。** 映射(`ys6_patch_map.json`)由 LLM(Claude)对比日文版和英文版数据生成,并经过人工确认。
   如果发现仍是英文或位置不对的行,请反馈。
-- **限制。** 只要存在 `data_us.*`,exe 就仍处于英文模式,所以 exe 内置的少量提示(例如文件错误
-  提示)仍是英文;本地化制作人员的字幕图片原样保留。
 
 ### 已知问题 / 未完成
 
