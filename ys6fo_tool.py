@@ -10,7 +10,9 @@ Usage:
       Ys: The Oath in Felghana (Steam): make the game Japanese, in place
   ys6fo_tool.py ys6-patch <Ys VI game folder>
       Ys VI (Steam): make the game Japanese, in place (follows ys6_patch_map.json)
-    Both change the game folder; every replaced or moved file is kept as <name>.backup.
+  ys6fo_tool.py yso-patch <Ys Origin game folder>
+      Ys Origin (Steam): make the game Japanese, in place
+    These change the game folder; every replaced or moved file is kept as <name>.backup.
     Close the game first.
 
   ys6fo_tool.py info     <file.ni>
@@ -287,6 +289,32 @@ def cmd_ysf_patch(game_dir):
         _remove(tmp + ".ni", tmp + ".na")
     print("Ys: The Oath in Felghana is patched. Changed or moved aside (originals kept as .backup):")
     print("  release/data.ni  release/data.na  release/data_us.ni  release/data_us.na  release/data_us.nu")
+
+
+def cmd_yso_patch(game_dir):
+    """Ys Origin (Steam): make the game Japanese, in place.
+
+      - release/data_us.* (the English overlay) is moved aside; without it the game runs in Japanese;
+      - release/en_pro.avi, the prologue movie the exe plays in every language but the European
+        ones, is replaced by a copy of yso_pro.avi (same audio, Japanese subtitles).
+    Every file that is replaced or moved aside is kept as <name>.backup."""
+    import shutil
+    rel = game_dir.rstrip("/") + "/release/"
+    movie, jp_movie = rel + "en_pro.avi", rel + "yso_pro.avi"
+    overlay = [rel + "data_us." + x for x in ("ni", "na", "nu")]
+    _check_not_patched([movie] + overlay)
+    for f in [game_dir.rstrip("/") + "/yso_win.exe", movie, jp_movie] + overlay:
+        if not os.path.exists(f):
+            raise SystemExit(f"{f} not found: is that the Ys Origin game folder?")
+    tmp = movie + ".tmp"
+    try:
+        shutil.copyfile(jp_movie, tmp)
+        install_with_backup([(movie, tmp)] + [(f, None) for f in overlay])
+    finally:
+        _remove(tmp)
+    print("Ys Origin is patched. Changed or moved aside (originals kept as .backup):")
+    print("  release/en_pro.avi  release/data_us.ni  release/data_us.na  release/data_us.nu")
+    print("The ending credits stay English (no Japanese version ships with the game).")
 
 
 # ---- XSO raw parse/build (strings kept as raw bytes, never re-encoded) ----
@@ -587,6 +615,8 @@ def main(argv):
         cmd_ysf_patch(a[0])
     elif op == "ys6-patch" and len(a) == 1:
         cmd_ys6_patch(a[0])
+    elif op == "yso-patch" and len(a) == 1:
+        cmd_yso_patch(a[0])
     elif op == "xso2txt" and len(a) == 2:
         cmd_xso2txt(a[0], a[1])
     else:
